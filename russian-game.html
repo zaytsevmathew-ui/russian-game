@@ -1,0 +1,3897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Russian Quest: Shadows of the Tsar</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#0a0a12; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; font-family:'Segoe UI',sans-serif; }
+canvas { display:block; cursor:crosshair; image-rendering:pixelated; }
+#hint { color:#333; font:11px Segoe UI; margin-top:6px; text-align:center; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hint">WASD — Move &nbsp;|&nbsp; E — Interact/Talk/Smash &nbsp;|&nbsp; Draw gestures in battle &nbsp;|&nbsp; SPACE — Stand Rush &nbsp;|&nbsp; 1-4 — Answer &nbsp;|&nbsp; TAB — Skills &nbsp;|&nbsp; ESC — Pause</div>
+<script>
+'use strict';
+
+// ============================================================
+// CONSTANTS
+// ============================================================
+const CW=800, CH=560, GAME_H=480, UI_H=80;
+const WORLD_W=2800, WORLD_H=2200;
+const P_SPEED=170, E_SPEED=42, P_R=13;
+
+// ============================================================
+// VOCABULARY
+// ============================================================
+const VOCAB = {
+  easy:[
+    {ru:'Привет',en:'Hello'},{ru:'Пока',en:'Goodbye'},{ru:'Да',en:'Yes'},
+    {ru:'Нет',en:'No'},{ru:'Спасибо',en:'Thank you'},{ru:'Хорошо',en:'Good'},
+    {ru:'Один',en:'One'},{ru:'Два',en:'Two'},{ru:'Три',en:'Three'},
+    {ru:'Пять',en:'Five'},{ru:'Дом',en:'House'},{ru:'Мама',en:'Mother'},
+    {ru:'Вода',en:'Water'},{ru:'Хлеб',en:'Bread'},{ru:'Солнце',en:'Sun'}
+  ],
+  medium:[
+    {ru:'Красный',en:'Red'},{ru:'Синий',en:'Blue'},{ru:'Зелёный',en:'Green'},
+    {ru:'Белый',en:'White'},{ru:'Чёрный',en:'Black'},{ru:'Яблоко',en:'Apple'},
+    {ru:'Рыба',en:'Fish'},{ru:'Собака',en:'Dog'},{ru:'Кошка',en:'Cat'},
+    {ru:'Машина',en:'Car'},{ru:'Книга',en:'Book'},{ru:'Деньги',en:'Money'},
+    {ru:'Город',en:'City'},{ru:'Работа',en:'Work'},{ru:'Молоко',en:'Milk'}
+  ],
+  hard:[
+    {ru:'Медведь',en:'Bear'},{ru:'Волк',en:'Wolf'},{ru:'Семья',en:'Family'},
+    {ru:'Огонь',en:'Fire'},{ru:'Лёд',en:'Ice'},{ru:'Молния',en:'Lightning'},
+    {ru:'Магия',en:'Magic'},{ru:'Меч',en:'Sword'},{ru:'Щит',en:'Shield'},
+    {ru:'Замок',en:'Castle'},{ru:'Король',en:'King'},{ru:'Победа',en:'Victory'},
+    {ru:'Сила',en:'Power'},{ru:'Тьма',en:'Darkness'},{ru:'Время',en:'Time'}
+  ],
+  expert:[
+    {ru:'Свобода',en:'Freedom'},{ru:'Правда',en:'Truth'},{ru:'Судьба',en:'Fate'},
+    {ru:'Сердце',en:'Heart'},{ru:'Душа',en:'Soul'},{ru:'Мечта',en:'Dream'},
+    {ru:'Свет',en:'Light'},{ru:'Война',en:'War'},{ru:'Мир',en:'Peace'},
+    {ru:'Вечность',en:'Eternity'},{ru:'Смерть',en:'Death'},{ru:'Жизнь',en:'Life'},
+    {ru:'Удача',en:'Luck'},{ru:'Честь',en:'Honor'},{ru:'Тайна',en:'Secret'}
+  ]
+};
+const ALL_VOCAB=[...VOCAB.easy,...VOCAB.medium,...VOCAB.hard,...VOCAB.expert];
+const ALL_EN=ALL_VOCAB.map(w=>w.en);
+
+// ============================================================
+// ZONES
+// ============================================================
+const ZONES=[
+  {id:'village',  name:'Starter Village',  x:950,  y:800,  w:900, h:600, ground:'#4a7c3a', accent:'#3d6930', border:'#6ab050'},
+  {id:'forest',   name:'Mystic Forest',    x:0,    y:0,    w:950, h:950, ground:'#1a3a1a', accent:'#142e14', border:'#2a6a2a'},
+  {id:'mountain', name:'Iron Mountains',   x:1870, y:0,    w:930, h:950, ground:'#5a5050', accent:'#484040', border:'#807070'},
+  {id:'ruins',    name:'Ancient Ruins',    x:0,    y:1250, w:950, h:950, ground:'#8a7050', accent:'#7a6040', border:'#c0a060'},
+  {id:'castle',   name:'Shadow Castle',    x:1870, y:1250, w:930, h:950, ground:'#12122a', accent:'#0a0a1e', border:'#2a2a5a'},
+  {id:'throne',   name:'Throne of Darkness',x:1100,y:1680, w:600, h:520, ground:'#080808', accent:'#050505', border:'#1a0a2a'},
+  {id:'home',     name:"Hero's Home",       x:1090,y:1490, w:430, h:170, ground:'#4a7a38', accent:'#3a6228', border:'#a0d060'}
+];
+
+// ============================================================
+// PATHS
+// ============================================================
+const PATHS=[
+  // Village to Forest
+  {x:950, y:800,  w:60,  h:200, color:'#9a8050'},
+  {x:700, y:750,  w:260, h:60,  color:'#9a8050'},
+  // Village to Mountain
+  {x:1840,y:800,  w:60,  h:200, color:'#8a7040'},
+  {x:1840,y:850,  w:200, h:60,  color:'#8a7040'},
+  // Village to Ruins
+  {x:1100,y:1250, w:60,  h:460, color:'#b09060'},
+  // Village to Castle
+  {x:1840,y:1250, w:60,  h:200, color:'#5a4a6a'},
+  {x:1700,y:1250, w:200, h:60,  color:'#5a4a6a'},
+  // Forest center path
+  {x:400,  y:600, w:60,  h:400, color:'#2a5a2a'},
+  // Mountain center path
+  {x:2200, y:600, w:60,  h:400, color:'#686060'},
+  // Ruins to Throne
+  {x:800,  y:1680,w:340, h:60,  color:'#6a5030'},
+  // Castle to Throne
+  {x:1700, y:1680,w:120, h:60,  color:'#2a1a3a'},
+  {x:1690, y:1740,w:60,  h:200, color:'#2a1a3a'},
+  // Village south to Home
+  {x:1280, y:1400,w:60,  h:100, color:'#7a8a50'},
+  {x:1140, y:1480,w:200, h:60,  color:'#7a8a50'},
+];
+
+// ============================================================
+// SPELLS
+// ============================================================
+const SPELLS={
+  slash:   {name:'Sword Strike', type:'phys',  mul:1.0, mana:0,  color:'#ffd700', desc:'→ Slash right',    icon:'⚔'},
+  bash:    {name:'Shield Bash',  type:'phys',  mul:0.7, mana:8,  color:'#4af',    desc:'← Slash left',    icon:'🛡', stun:1},
+  smash:   {name:'Power Smash', type:'phys',  mul:1.7, mana:12, color:'#ff6600', desc:'↓ Slash down',    icon:'💥'},
+  fireball:{name:'Fireball',    type:'fire',  mul:2.0, mana:20, color:'#ff4400', desc:'Circle CW',       icon:'🔥'},
+  iceblast:{name:'Ice Blast',   type:'ice',   mul:1.6, mana:20, color:'#88ccff', desc:'Circle CCW',      icon:'❄', slow:1},
+  lightning:{name:'Lightning',  type:'light', mul:2.5, mana:30, color:'#ffff44', desc:'Zigzag',          icon:'⚡'},
+  mend:    {name:'Mend',        type:'heal',  mul:0,   mana:25, color:'#44ff88', desc:'↑ Slash up',      icon:'💚', heal:0.20}
+};
+
+// ============================================================
+// ENEMY TYPES
+// ============================================================
+const ENEMY_TYPES={
+  peasant:    {lbl:'Peasant',         hp:45,  atk:10, def:0,  xp:20,  gold:[8,16],   diff:'easy',   zone:'village', weapon:null,    col:{skin:'#f0c080',hair:'#8a5520',shirt:'#c0882a',pants:'#7a5518',belt:'#4a2810',boots:'#3a2010',eyes:'#3a2010',mouth:'#a05030'}},
+  vguard:     {lbl:'Village Guard',   hp:80,  atk:18, def:5,  xp:40,  gold:[18,30],  diff:'easy',   zone:'village', weapon:'spear', col:{skin:'#f0c080',hair:'#222',   shirt:'#5a8a1a',pants:'#3a5a10',belt:'#808020',boots:'#333',   eyes:'#222',   mouth:'#8B3333'}},
+  sprite:     {lbl:'Forest Sprite',   hp:55,  atk:14, def:2,  xp:35,  gold:[14,24],  diff:'medium', zone:'forest',  weapon:'staff', col:{skin:'#c8f0a0',hair:'#40a040',shirt:'#208020',pants:'#185018',belt:'#40c040',boots:'#104010',eyes:'#208040',mouth:'#40a040'}},
+  wolf:       {lbl:'Dire Wolf',       hp:70,  atk:22, def:3,  xp:50,  gold:[16,28],  diff:'medium', zone:'forest',  weapon:null,    col:{skin:'#888888',hair:'#444444',shirt:'#888888',pants:'#666666',belt:'#444444',boots:'#333333',eyes:'#cc4400',mouth:'#881111'}},
+  witch:      {lbl:'Forest Witch',    hp:65,  atk:20, def:4,  xp:55,  gold:[20,35],  diff:'medium', zone:'forest',  weapon:'staff', col:{skin:'#d0b890',hair:'#111111',shirt:'#3a1a5a',pants:'#2a1040',belt:'#9a3dca',boots:'#1a0820',eyes:'#aa00ff',mouth:'#9a3dca'}},
+  bandit:     {lbl:'Mountain Bandit', hp:95,  atk:26, def:8,  xp:65,  gold:[28,45],  diff:'hard',   zone:'mountain',weapon:'sword', col:{skin:'#d0a070',hair:'#3a2010',shirt:'#5a3a18',pants:'#4a2a10',belt:'#888888',boots:'#2a1808',eyes:'#5a3010',mouth:'#7a4020'}},
+  golem:      {lbl:'Stone Golem',     hp:160, atk:20, def:18, xp:90,  gold:[35,55],  diff:'hard',   zone:'mountain',weapon:null,    col:{skin:'#808080',hair:'#606060',shirt:'#707070',pants:'#606060',belt:'#505050',boots:'#404040',eyes:'#cc4400',mouth:'#555555'}},
+  specter:    {lbl:'Ruins Specter',   hp:75,  atk:30, def:6,  xp:80,  gold:[30,50],  diff:'hard',   zone:'ruins',   weapon:null,    col:{skin:'#c0d8f0',hair:'#8090a8',shirt:'#5070a0',pants:'#405880',belt:'#6088b8',boots:'#304060',eyes:'#00aaff',mouth:'#4488cc'}},
+  cultist:    {lbl:'Dark Cultist',    hp:90,  atk:28, def:10, xp:95,  gold:[35,55],  diff:'expert', zone:'ruins',   weapon:'staff', col:{skin:'#d0c8b8',hair:'#111111',shirt:'#1a0a2a',pants:'#150820',belt:'#8800aa',boots:'#0a0514',eyes:'#8800aa',mouth:'#550077'}},
+  cknight:    {lbl:'Castle Knight',   hp:130, atk:35, def:15, xp:110, gold:[45,70],  diff:'expert', zone:'castle',  weapon:'sword', col:{skin:'#f0c080',hair:'#111',   shirt:'#1a1a2a',pants:'#111120',belt:'#334',   boots:'#111',   eyes:'#4444aa',mouth:'#2233aa'}},
+  darkwiz:    {lbl:'Dark Wizard',     hp:100, atk:40, def:8,  xp:120, gold:[50,80],  diff:'expert', zone:'castle',  weapon:'staff', col:{skin:'#c8b0d0',hair:'#0a0a0a',shirt:'#180a28',pants:'#100820',belt:'#6600cc',boots:'#080412',eyes:'#cc00ff',mouth:'#8800aa'}},
+  fguardian:  {lbl:'Forest Guardian', hp:450, atk:45, def:18, xp:350, gold:[100,160], diff:'medium', zone:'forest',  weapon:'staff', boss:true, col:{skin:'#88c840',hair:'#206020',shirt:'#206020',pants:'#185018',belt:'#40c040',boots:'#104010',eyes:'#40ff40',mouth:'#40c040'}},
+  mking:      {lbl:'Mountain King',   hp:560, atk:58, def:28, xp:420, gold:[130,190],diff:'hard',   zone:'mountain',weapon:'sword', boss:true, col:{skin:'#c8a060',hair:'#c8a030',shirt:'#808080',pants:'#606060',belt:'#c8a030',boots:'#404040',eyes:'#ff8800',mouth:'#c87030'}},
+  rnecro:     {lbl:'Ruins Necromancer',hp:520,atk:65, def:20, xp:460, gold:[130,200],diff:'hard',   zone:'ruins',   weapon:'staff', boss:true, col:{skin:'#a8c8e0',hair:'#202840',shirt:'#101828',pants:'#0c1020',belt:'#0044aa',boots:'#060810',eyes:'#0088ff',mouth:'#0066cc'}},
+  slord:      {lbl:'Shadow Lord',     hp:680, atk:72, def:28, xp:550, gold:[160,250],diff:'expert', zone:'castle',  weapon:'sword', boss:true, col:{skin:'#c0a8d8',hair:'#0a0814',shirt:'#0a0614',pants:'#060410',belt:'#5500aa',boots:'#040208',eyes:'#aa00ff',mouth:'#660099'}},
+  darktsar:   {lbl:'The Dark Tsar',   hp:1200,atk:80, def:35, xp:1200,gold:[600,900],diff:'expert', zone:'throne',  weapon:'sword', boss:true, finalBoss:true, col:{skin:'#d8c0f0',hair:'#0a0510',shirt:'#050210',pants:'#040108',belt:'#8800cc',boots:'#020106',eyes:'#ff0088',mouth:'#cc0066'}},
+  standwanderer:{lbl:'Steel Wanderer',hp:720, atk:72, def:24, xp:700, gold:[220,350],diff:'expert', zone:'ruins',   weapon:'sword', boss:true, standUser:true, col:{skin:'#c0b8d0',hair:'#1a1a2a',shirt:'#28244a',pants:'#181636',belt:'#8a6008',boots:'#0a0a18',eyes:'#0040ff',mouth:'#4040aa'}},
+  voidemperor:{lbl:'The Void Emperor',hp:1800,atk:95, def:40, xp:3000,gold:[2000,3000],diff:'expert',zone:'home', weapon:'sword', boss:true, voidBoss:true, col:{skin:'#080808',hair:'#ffffff',shirt:'#080020',pants:'#040010',belt:'#8800ff',boots:'#020008',eyes:'#00ffff',mouth:'#ff00ff'}}
+};
+
+// ============================================================
+// LEVEL SYSTEM
+// ============================================================
+const XP_TABLE=Array.from({length:20},(_, i)=>(i+1)*120);
+const UPGRADES=[
+  {id:'hp',   name:'+20 Max HP',       apply:p=>{p.maxHp+=20;p.hp=Math.min(p.hp+20,p.maxHp);}},
+  {id:'atk',  name:'+5 Attack',        apply:p=>{p.atk+=5;}},
+  {id:'def',  name:'+5 Defense',       apply:p=>{p.def+=5;}},
+  {id:'mana', name:'+20 Max Mana',     apply:p=>{p.maxMana+=20;p.mana=Math.min(p.mana+20,p.maxMana);}},
+  {id:'xpb',  name:'+10% XP Bonus',    apply:p=>{p.xpBonus=(p.xpBonus||1)+0.1;}},
+  {id:'crit', name:'+5% Crit Chance',  apply:p=>{p.critChance=(p.critChance||0)+0.05;}}
+];
+
+// ============================================================
+// ACHIEVEMENTS
+// ============================================================
+const ACHIEVEMENTS=[
+  {id:'first_blood',  name:'First Blood',       desc:'Win first battle'},
+  {id:'combo5',       name:'Combo Master',       desc:'Reach x5 combo'},
+  {id:'zone_village', name:'Village Cleared',    desc:'Defeat all village enemies'},
+  {id:'zone_forest',  name:'Forest Cleared',     desc:'Defeat forest boss'},
+  {id:'zone_mountain',name:'Mountain Cleared',   desc:'Defeat mountain boss'},
+  {id:'zone_ruins',   name:'Ruins Cleared',      desc:'Defeat ruins boss'},
+  {id:'zone_castle',  name:'Castle Cleared',     desc:'Defeat shadow lord'},
+  {id:'spell_master', name:'Spell Master',       desc:'Use all 7 spell types'},
+  {id:'close_call',   name:'Close Call',         desc:'Win with <15% HP'},
+  {id:'scholar',      name:'Scholar',            desc:'Learn 30 vocabulary words'},
+  {id:'level10',      name:'Veteran',            desc:'Reach level 10'},
+  {id:'level20',      name:'Legend',             desc:'Reach level 20'},
+];
+
+// ============================================================
+// STORY CUTSCENES
+// ============================================================
+const CUTSCENES={
+  intro:[
+    {title:'Year 1812 — Darkness Falls',bg:['#050010','#0a0020'],lines:[
+      'The Dark Tsar has shattered the sacred seals of the realm.',
+      'Ancient shadow devours village after village across the land.',
+      'The scholars warn: only mastery of the TRUE TONGUE —',
+      'the Russian language itself — can break his power.'
+    ]},
+    {title:'You Are the Last Scholar-Warrior',bg:['#080010','#100018'],lines:[
+      'Trained in both sword and scripture, you stand alone.',
+      'Each Russian word you master fuels your power in battle.',
+      'Answer correctly and your spells strike with full force.',
+      'Hesitate — and the darkness claims another soul.'
+    ]},
+    {title:'The Journey Begins',bg:['#040408','#080810'],lines:[
+      'You awaken in the Starter Village, blade in hand.',
+      'Beyond: Mystic Forest, Iron Mountains, cursed Ruins,',
+      'a Castle of living shadow... and at the end of it all,',
+      'the Throne of Darkness — and the Dark Tsar, waiting.'
+    ]}
+  ],
+  forest_cleared:[
+    {title:'The Forest Guardian Falls',bg:['#021002','#051505'],lines:[
+      'The ancient spirit shatters like bark in winter frost.',
+      'Leaves spiral upward. The forest breathes again.',
+      'A whisper drifts through the canopy:',
+      '"The Iron Mountains await, scholar. The King grows restless."'
+    ]}
+  ],
+  mountain_cleared:[
+    {title:'The Mountain King Defeated',bg:['#100808','#1a0a0a'],lines:[
+      'His iron crown clatters across the stone floor.',
+      'The Mountain King dissolves into dust and distant echo.',
+      'Among the rubble you find a fragment of ancient map —',
+      'it points toward the cursed Ancient Ruins.'
+    ]}
+  ],
+  ruins_cleared:[
+    {title:"The Necromancer's Last Words",bg:['#080818','#0a0a20'],lines:[
+      'The Necromancer screams as his dark art unravels.',
+      'In his final breath, a spectral whisper fills the cold air:',
+      '"The Shadow Lord guards the final gate... the last seal..."',
+      '"Speak the old words with courage — or fall forever."'
+    ]}
+  ],
+  castle_cleared:[
+    {title:'The Shadow Lord Falls',bg:['#100010','#180018'],lines:[
+      'The Shadow Lord collapses into violet smoke and silence.',
+      'The great castle gates groan and fall inward with a crash.',
+      'Through the smoke, the Throne of Darkness comes into view.',
+      'And on it — patient, ancient, waiting — the Dark Tsar.'
+    ]},
+    {title:'The Dark Tsar Speaks',bg:['#0a0005','#150008'],lines:[
+      '"So. A scholar dares challenge me with mere WORDS?"',
+      '"I have consumed armies. I have silenced nations."',
+      '"No amount of vocabulary will save you now."',
+      'You grip your blade. The old words rise in your throat...'
+    ]}
+  ],
+  stand_awaken:[
+    {title:'Something Ancient Stirs...',bg:['#200000','#380010'],lines:[
+      'Your deep mastery of the Russian tongue reaches a new threshold.',
+      'A presence crystallizes at your side — ancient, blazing, YOURS.',
+      '"КРАСНАЯ ЗВЕЗДА" — CRIMSON STAR — has awakened!',
+      'In battle, press SPACE during the spell phase for STAND RUSH!'
+    ]}
+  ],
+  natasha_love:[
+    {title:'Back at the Village Gate',bg:['#080808','#100a10'],lines:[
+      'Natasha runs out to meet you before you reach the gates.',
+      '"You are alive... thank the saints..."',
+      '"I kept thinking of you in that castle. I could not stop."',
+      '"I love you. There. I have said it. Please do not die."'
+    ]}
+  ],
+  stand_wanderer_intro:[
+    {title:'The Steel Wanderer',bg:['#000820','#001030'],lines:[
+      'A figure in ancient blue armour steps from the shadows.',
+      '"So. Another fool who thinks words are weapons."',
+      '"I have guarded these ruins for three hundred years."',
+      '"Show me your Stand — if you have the will to summon one."'
+    ]}
+  ],
+  tsar_stone:[
+    {title:'The Dark Tsar Falls',bg:['#080020','#100030'],lines:[
+      'His shadow-crown shatters. His dark throne crumbles to dust.',
+      'From the ashes, a pulsing crimson stone floats into your hand.',
+      'It burns with the power of a thousand cursed souls.',
+      'Six stones... and they are all yours now. The air trembles.'
+    ]},
+    {title:'Something Stirs',bg:['#100008','#200010'],lines:[
+      'The six stones in your satchel begin to pulse in unison.',
+      'A low hum fills the air. The ground shakes.',
+      '"No... no... you fool — do not let them converge!"',
+      'But it is too late. The stones are drawn together.'
+    ]}
+  ],
+  stones_unite:[
+    {title:'The Six Stones Unite',bg:['#100020','#200040'],lines:[
+      'A column of light erupts from the combined stones.',
+      'Six colours — green, orange, blue, cyan, violet, crimson —',
+      'spiral and fuse into a single blinding white pillar.',
+      'From within the light, a voice like collapsing stars:'
+    ]},
+    {title:'The Void Emperor Awakens',bg:['#000000','#080010'],lines:[
+      '"I am what remains when all power gathers in one place."',
+      '"I am the Void. I have been waiting... for YOU."',
+      'A figure of absolute darkness tears through the light.',
+      'He moves with terrifying speed — straight toward the village.'
+    ]},
+    {title:'Natasha!',bg:['#050005','#0a000a'],lines:[
+      'You run — but not fast enough.',
+      'The Void Emperor tears through the village like a shadow storm.',
+      '"She will be my hostage — until you kneel before the Void."',
+      'Natasha screams your name as she is taken into the darkness.'
+    ]}
+  ],
+  void_emperor_intro:[
+    {title:'The Void Emperor Waits',bg:['#000000','#05000a'],lines:[
+      'He stands outside your home — the one he has not built yet.',
+      '"You have power, scholar. I will give you one chance to submit."',
+      '"Give me the stones. Swear fealty to the Void."',
+      '"Or fight me — and watch her disappear forever."'
+    ]}
+  ],
+  home_unlock:[
+    {title:'The Void Emperor Falls',bg:['#080028','#100040'],lines:[
+      'His form shatters. The darkness that had no name — is gone.',
+      'The six stones dissolve into warm golden light.',
+      'The light surrounds you both. It surrounds Natasha.',
+      'She reaches for your hand. You take it.'
+    ]},
+    {title:'Natasha',bg:['#001008','#001a10'],lines:[
+      '"I knew you would come. I was never afraid."',
+      '"Well... I was a little afraid."',
+      'She laughs. The warmth of it fills the cold air.',
+      '"Come. Let us build something. Together."'
+    ]},
+    {title:'A Year Later',bg:['#002008','#003010'],lines:[
+      'A small house stands where the void once loomed.',
+      'Flowers grow at the threshold. Smoke rises from the chimney.',
+      'From inside, the sound of a child laughing.',
+      'Russia is free. And you — you are finally home.'
+    ]}
+  ],
+  victory:[
+    {title:'The Dark Tsar Falls',bg:['#080020','#100030'],lines:[
+      'His shadow-crown shatters. His dark throne crumbles to ash.',
+      'A great light pours through the fractured ceiling above.',
+      'The ancient words — each one a key earned in battle —',
+      'have broken a curse two centuries in the making.'
+    ]},
+    {title:'Russia Breathes Free',bg:['#001008','#001a10'],lines:[
+      'From village to forest, mountain to ruin, the shadow lifts.',
+      'Darkness recedes like frost before a morning sun.',
+      'You stand in the ruins of his throne, sword finally sheathed.',
+      'The scholars were right all along: words have power.'
+    ]}
+  ]
+};
+
+// ============================================================
+// BOUNTY SYSTEM
+// ============================================================
+const BOUNTY_POOL=[
+  {id:'b_kill5',  desc:'Defeat 5 enemies',           type:'kill',   target:5,  reward:{xp:100,gold:30}},
+  {id:'b_kill10', desc:'Defeat 10 enemies',           type:'kill',   target:10, reward:{xp:180,gold:55}},
+  {id:'b_word10', desc:'Answer 10 words correctly',   type:'correct',target:10, reward:{xp:120,gold:25}},
+  {id:'b_word20', desc:'Answer 20 words correctly',   type:'correct',target:20, reward:{xp:220,gold:40}},
+  {id:'b_combo3', desc:'Reach a x3 combo',            type:'combo',  target:3,  reward:{xp:80, gold:20}},
+  {id:'b_combo5', desc:'Reach a x5 combo',            type:'combo',  target:5,  reward:{xp:150,gold:35}},
+  {id:'b_spells', desc:'Use 3 different spell types', type:'spells', target:3,  reward:{xp:90, gold:20}},
+  {id:'b_fullhp', desc:'Win 3 battles at full HP',    type:'fullhp', target:3,  reward:{xp:160,gold:45}},
+  {id:'b_boss',   desc:'Defeat a boss enemy',         type:'boss',   target:1,  reward:{xp:300,gold:100}},
+  {id:'b_words',  desc:'Learn 25 vocabulary words',   type:'words',  target:25, reward:{xp:250,gold:70}},
+  {id:'b_gold',   desc:'Earn 100 gold in battle',     type:'gold',   target:100,reward:{xp:180,gold:50}},
+  {id:'b_levels', desc:'Gain 2 levels today',         type:'levels', target:2,  reward:{xp:200,gold:60}},
+];
+
+const MASTERY_MILESTONES=[
+  {kills:5,  bonus:{atk:1},          label:'Hunter'},
+  {kills:15, bonus:{def:1},          label:'Veteran'},
+  {kills:30, bonus:{atk:2,def:1},    label:'Master'},
+  {kills:50, bonus:{atk:2,maxHp:10}, label:'Legend'},
+];
+
+// ============================================================
+// VILLAGER NPCs
+// ============================================================
+const VILLAGERS_DEF=[
+  {id:'elder',   x:1360,y:1040,name:'Фёдор',   sub:'Elder Fyodor',
+   col:{skin:'#d4a870',hair:'#888888',shirt:'#3a2a18',pants:'#2a1a10',belt:'#666655',boots:'#1a100a',eyes:'#3a2a1a',mouth:'#8a5a3a'},
+   lines:[
+     ['The Dark Tsar was a great scholar once...','...until he tried to master the language of shadows.','Learn Russian for wisdom — not power. His mistake must not be yours.'],
+     ['In the old days, every warrior was a scholar first.','The words of our tongue carry the weight of centuries.','Never stop learning, young one. Never.'],
+   ]},
+  {id:'natasha', x:1205,y:955,name:'Наташа',  sub:'Natasha', love:true,
+   col:{skin:'#f0c8a0',hair:'#8a2a0a',shirt:'#9a2040',pants:'#501030',belt:'#c8a030',boots:'#3a1a0a',eyes:'#2a1a0a',mouth:'#c83050'},
+   lines:[
+     ['You speak our language?','I am Natasha. My family were scholars before the Tsar took everything.','If you are going to fight him... let me help you. Learn from me.'],
+     ['You really defeated the Forest Guardian... I heard the trees singing again.','I used to play in that forest as a child before the darkness came.','...Be careful out there. Please.'],
+     ['The mountains are silent for the first time in years.','My father mined there before the King enslaved everyone.','The ruins ahead hold dangerous secrets. I worry for you.'],
+     ['The Necromancer is gone. I feel it in the air — it is cleaner.','Those ruins were our great library before the corruption.','The castle ahead... the Shadow Lord... Please come back to me.'],
+     ['You came back... The Shadow Lord is defeated...','I kept thinking about you in there. I could not stop myself.','I think I love you. Forgive me for saying it so plainly.'],
+     ['You came back... Russia breathes free again.','The scholars are returning. The old words live on because of you.','I always believed in you. Welcome home.'],
+     ['Look what we have built together. A real home.','He is sleeping right now — our son. He has your eyes.','I love you. Every day. In every language. Come inside.'],
+   ]},
+  {id:'smith',   x:1648,y:1088,name:'Борис',   sub:'Boris the Smith',
+   col:{skin:'#c8a070',hair:'#1a1008',shirt:'#3a1a08',pants:'#2a1208',belt:'#808080',boots:'#180e04',eyes:'#3a2010',mouth:'#804020'},
+   lines:[
+     ['Strong blade, stronger mind — the old saying.','Master your Russian deeply enough... and a Stand awakens within.','My grandfather witnessed one. A golden spirit of pure will.'],
+     ['Break the barrels and crates near the paths — coin hides in them.','The ancient places hold glowing relics. Press E to collect.','Keep your eyes open. The land rewards the observant.'],
+   ]},
+  {id:'merchant',x:1492,y:1352,name:'Юрий',   sub:'Merchant Yuri',
+   col:{skin:'#d4b880',hair:'#4a3010',shirt:'#2a5a1a',pants:'#1a3a10',belt:'#c8a030',boots:'#2a1a08',eyes:'#3a2810',mouth:'#8a5030'},
+   lines:[
+     ['Ancient relics are scattered across the land in old shrines.','Walk up to the glowing golden objects and press E.','They have been waiting centuries for someone worthy.'],
+     ['A word of warning: the Steel Wanderer lurks in the ruins.','He is no ordinary enemy — he has a Stand of his own.','I have seen it deflect blades clean out of the air.'],
+   ]},
+  {id:'child',   x:1432,y:873,name:'Ваня',    sub:'Village Child Vanya',
+   col:{skin:'#f0c8a0',hair:'#c8a030',shirt:'#4a8a3a',pants:'#2a5a2a',belt:'#8a6030',boots:'#2a1a08',eyes:'#2a5a10',mouth:'#9a5030'},
+   lines:[
+     ['Mister hero! Are you really going to fight the Dark Tsar?!','Mama says learning ALL the Russian words lets you stop time!','Is that true? CAN YOU STOP TIME?!'],
+     ['I found a glowy rock near the old statue but mama made me leave it.','She says only the truly worthy can hold the ancient relics.','You look worthy. You have the eyes of a worthy person!'],
+   ]},
+];
+
+// ============================================================
+// BREAKABLE OBJECTS
+// ============================================================
+const BREAKABLES_DEF=[
+  {id:'vb1',x:1162,y:1178,type:'barrel'},{id:'vb2',x:1692,y:942, type:'crate'},
+  {id:'vb3',x:1572,y:1312,type:'barrel'},{id:'vb4',x:1342,y:858, type:'crate'},
+  {id:'vb5',x:1762,y:1202,type:'barrel'},
+  {id:'fb1',x:322, y:422, type:'log'},   {id:'fb2',x:662, y:642, type:'log'},
+  {id:'mb1',x:2202,y:312, type:'crate'}, {id:'mb2',x:2482,y:682, type:'barrel'},
+  {id:'rb1',x:262, y:1592,type:'urn'},   {id:'rb2',x:542, y:1902,type:'urn'},
+  {id:'rb3',x:742, y:1512,type:'crate'},
+];
+
+// ============================================================
+// ANCIENT RELICS
+// ============================================================
+const RELICS_DEF=[
+  {id:'scroll',  x:372, y:1822,name:'Ancient Scroll',  desc:'+25% XP gain', col:'#ffd700',bonus:{xpBonus:0.25}},
+  {id:'amulet',  x:2462,y:212, name:'Iron Amulet',     desc:'+8 Defense',   col:'#88aacc',bonus:{def:8}},
+  {id:'seed',    x:622, y:292, name:'Forest Seed',     desc:'+15 Max HP',   col:'#44ff88',bonus:{maxHp:15}},
+  {id:'crystal', x:2312,y:1712,name:'Dark Crystal',    desc:'+20% Spell Power',col:'#cc44ff',bonus:{spellPower:0.2}},
+  {id:'star',    x:1400,y:1012,name:'Star Fragment',   desc:'+5% Crit Chance',col:'#ffff44',bonus:{critChance:0.05}},
+];
+
+// ============================================================
+// BOSS SOUL STONES (Infinity Stone-like relics from bosses)
+// ============================================================
+const BOSS_SOUL_STONES={
+  fguardian:    {id:'stone_forest',   name:'Stone of the Forest',  col:'#44ff88', desc:'+20 Max HP, +4 DEF, HP regens in overworld',    bonus:{maxHp:20,def:4,regen:1.2}},
+  mking:        {id:'stone_mountain', name:'Stone of the Mountain',col:'#ff9944', desc:'+12 ATK, +6 DEF, +8% Crit Chance',               bonus:{atk:12,def:6,critChance:0.08}},
+  rnecro:       {id:'stone_ruins',    name:'Stone of the Ruins',   col:'#6688ff', desc:'+35% Spell Power, +25 Max Mana',                  bonus:{spellPower:0.35,maxMana:25}},
+  standwanderer:{id:'stone_wanderer', name:'Stone of the Wanderer',col:'#00ccff', desc:'+15 ATK, Stand Rush hits 2× harder',              bonus:{atk:15,standBonus:0.5}},
+  slord:        {id:'stone_shadow',   name:'Stone of the Shadow',  col:'#cc44ff', desc:'+25 ATK, +35 Max HP',                            bonus:{atk:25,maxHp:35}},
+  darktsar:     {id:'stone_tsar',     name:'Stone of the Dark Tsar',col:'#ff0088',desc:'+30 ATK, +20 DEF, +60 Max HP',                   bonus:{atk:30,def:20,maxHp:60}},
+};
+const BOSS_STONE_ORDER=['fguardian','mking','rnecro','standwanderer','slord','darktsar'];
+
+// ============================================================
+// CANVAS SETUP
+// ============================================================
+const canvas=document.getElementById('game');
+canvas.width=CW; canvas.height=CH;
+const ctx=canvas.getContext('2d');
+
+// ============================================================
+// INPUT
+// ============================================================
+const keys={};
+document.addEventListener('keydown',e=>{
+  keys[e.key]=true;
+  if(gameState==='cutscene'){advanceCutscene();return;}
+  if(gameState==='dialogue'){advanceDialogue();return;}
+  if(gameState==='intro'){
+    if((e.key==='c'||e.key==='C')&&localStorage.getItem('rq_save')){
+      const ok=loadGame();
+      if(ok){gameState='overworld';return;}
+    }
+    startGame();return;
+  }
+  if(gameState==='pause'&&(e.key==='Escape'||e.key==='p'||e.key==='P')){gameState='overworld';return;}
+  if(gameState==='skills'&&e.key==='Tab'){e.preventDefault();gameState='overworld';return;}
+  if(e.key==='Tab'){e.preventDefault();if(gameState==='overworld')gameState='skills';}
+  if(e.key==='Escape'&&gameState==='overworld'){gameState='pause';return;}
+  if(gameState==='shop'&&(e.key==='Escape'||e.key==='e'||e.key==='E')){leaveShop();return;}
+  if((e.key==='e'||e.key==='E')&&gameState==='overworld'){doInteract();return;}
+  if(gameState==='gameover'&&e.key===' '){init();gameState='intro';return;}
+  if(gameState==='battle'&&battle&&battle.phase==='gesture'){
+    if(e.key===' '){e.preventDefault();tryStandRush();return;}
+  }
+  if(gameState==='battle'&&battle&&battle.phase==='wordchallenge'){
+    const idx=parseInt(e.key)-1;
+    if(idx>=0&&idx<=3&&battle.choices[idx]) doAnswer(battle.choices[idx]);
+  }
+  if(gameState==='levelup'&&levelUpState){
+    const idx=parseInt(e.key)-1;
+    if(idx>=0&&idx<=2) chooseLevelUpgrade(idx);
+  }
+});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+// Gesture tracking
+let gesture={active:false,pts:[],startX:0,startY:0};
+canvas.addEventListener('mousedown',e=>{
+  const r=canvas.getBoundingClientRect();
+  const sx=CW/r.width, sy=CH/r.height;
+  const mx=(e.clientX-r.left)*sx, my=(e.clientY-r.top)*sy;
+  if(gameState==='cutscene'){advanceCutscene();return;}
+  if(gameState==='battle'&&battle&&battle.phase==='gesture'){
+    gesture={active:true,pts:[{x:mx,y:my}],startX:mx,startY:my};
+  }
+  if(gameState==='battle'&&battle&&battle.phase==='wordchallenge'&&!battle.answered){
+    for(let i=0;i<4;i++){
+      const cx=CW/2-210+(i%2)*215, cy=172+(Math.floor(i/2))*56;
+      if(mx>=cx&&mx<=cx+205&&my>=cy&&my<=cy+48&&battle.choices[i]){
+        doAnswer(battle.choices[i]);
+        break;
+      }
+    }
+  }
+  if(gameState==='shop'){shopClick(mx,my);}
+  if(gameState==='levelup'&&levelUpState){
+    levelUpClick(mx,my);
+  }
+});
+canvas.addEventListener('mousemove',e=>{
+  if(!gesture.active) return;
+  const r=canvas.getBoundingClientRect();
+  const sx=CW/r.width, sy=CH/r.height;
+  gesture.pts.push({x:(e.clientX-r.left)*sx,y:(e.clientY-r.top)*sy});
+});
+canvas.addEventListener('mouseup',e=>{
+  if(gesture.active&&gameState==='battle'&&battle&&battle.phase==='gesture'){
+    gesture.active=false;
+    recognizeGesture();
+  }
+  gesture.active=false;
+});
+
+// ============================================================
+// GAME STATE
+// ============================================================
+let gameState='intro';
+let player,camera,enemies,battle,coins,levelUpState;
+let floatingNums=[], achievements=[], achievementPopups=[];
+let zoneBanner={name:'',t:0};
+let currentZoneId='village';
+let spellsUsed=new Set();
+let wordsLearned=new Set();
+let unlockedSpells=new Set(['slash']);
+let enemiesDefeated=0, totalEnemies=0;
+let screenShake={x:0,y:0,t:0};
+let dailyStreak=0;
+let skillPoints=0;
+let skills={warrior:{atk:0,def:0,hp:0},mage:{mana:0,power:0},scholar:{timer:0,xp:0,gold:0}};
+// Cutscene
+let cutsceneState=null;
+// Bounties
+let dailyBounties=[];
+let bountyProgress={};
+// Kill mastery (permanent progression)
+let killMastery={};
+let masteryUnlocked={};
+// Word mastery
+let wordMastery={};
+// Session tracking
+let sessionLevels=0;
+let sessionStartLevel=1;
+// Stand system
+let playerStand={unlocked:false,cooldown:0,killsToward:0,wordsToward:0};
+let standJustUnlocked=false;
+// NPC & world interaction
+let natashaStage=0;
+let dialogueState=null;   // {npc, lineIdx}
+let bossesDefeated=new Set();
+let breakableStates={};   // {id: respawnTimer}
+let relicsCollected=new Set();
+let interactCooldown=0;
+let villagers=[];         // live wander state built on init
+// Blood & death
+let bloodParticles=[];
+let deathState=null;      // {t, phase, killMsg, enemyName}
+let natashaGiftsGiven=new Set();
+// Boss soul stones & endgame
+let bossStoneRelics=new Set();   // which boss stones collected
+let natashaTaken=false;          // void emperor kidnapped her
+let homeZoneUnlocked=false;      // true after void emperor defeated
+let natashaHomeGiftGiven=false;  // home zone gift given
+let voidEmperorActive=false;     // void emperor has been triggered
+
+// ============================================================
+// DAILY STREAK
+// ============================================================
+function loadDailyStreak(){
+  try{
+    const today=new Date().toDateString();
+    const data=JSON.parse(localStorage.getItem('rq_streak')||'{}');
+    if(data.last===today){dailyStreak=data.streak||1;}
+    else if(data.last===new Date(Date.now()-86400000).toDateString()){
+      dailyStreak=(data.streak||0)+1;
+      localStorage.setItem('rq_streak',JSON.stringify({last:today,streak:dailyStreak}));
+    } else {
+      dailyStreak=1;
+      localStorage.setItem('rq_streak',JSON.stringify({last:today,streak:1}));
+    }
+  }catch(e){dailyStreak=1;}
+}
+loadDailyStreak();
+generateDailyBounties();
+
+// ============================================================
+// INIT
+// ============================================================
+function init(){
+  player={
+    x:1400,y:1100,hp:100,maxHp:100,atk:20,def:0,
+    mana:60,maxMana:60,xp:0,level:1,facing:1,wf:0,wt:0,
+    xpBonus:1,critChance:0,stunned:0,slowed:0,
+    combo:0,maxCombo:0
+  };
+  camera={x:700,y:700};
+  coins=0; skillPoints=0;
+  floatingNums=[];
+  achievementPopups=[];
+  spellsUsed=new Set();
+  wordsLearned=new Set();
+  unlockedSpells=new Set(['slash']);
+  shopCooldown=0;
+  enemiesDefeated=0;
+  screenShake={x:0,y:0,t:0};
+  skills={warrior:{atk:0,def:0,hp:0},mage:{mana:0,power:0},scholar:{timer:0,xp:0,gold:0}};
+  achievements=[];
+  levelUpState=null;
+  battle=null;
+  cutsceneState=null;
+  killMastery={};
+  masteryUnlocked={};
+  wordMastery={};
+  sessionLevels=0;
+  playerStand={unlocked:false,cooldown:0,killsToward:0,wordsToward:0};
+  standJustUnlocked=false;
+  natashaStage=0;
+  dialogueState=null;
+  bossesDefeated=new Set();
+  breakableStates={};
+  relicsCollected=new Set();
+  interactCooldown=0;
+  // Build villager wander state
+  bloodParticles=[];
+  deathState=null;
+  natashaGiftsGiven=new Set();
+  bossStoneRelics=new Set();
+  natashaTaken=false;
+  homeZoneUnlocked=false;
+  natashaHomeGiftGiven=false;
+  voidEmperorActive=false;
+  villagers=VILLAGERS_DEF.map(v=>({...v,wx:v.x,wy:v.y,wt:Math.random()*2,wAngle:Math.random()*Math.PI*2,wf:0,wft:0}));
+  buildEnemies();
+  updateCam();
+}
+
+// ============================================================
+// ENEMY PLACEMENT
+// ============================================================
+function buildEnemies(){
+  enemies=[];
+  const placements=[
+    // Village
+    {type:'peasant', x:1100,y:950},{type:'peasant', x:1250,y:1050},{type:'peasant',x:1500,y:880},
+    {type:'vguard',  x:1350,y:1300},{type:'vguard', x:1700,y:1000},
+    // Forest
+    {type:'sprite',  x:200, y:300},{type:'sprite',  x:500, y:180},{type:'wolf',   x:350, y:600},
+    {type:'wolf',    x:700, y:400},{type:'witch',   x:550, y:750},
+    {type:'fguardian',x:450,y:470},
+    // Mountain
+    {type:'bandit',  x:2100,y:200},{type:'bandit',  x:2400,y:500},{type:'golem',  x:2200,y:700},
+    {type:'golem',   x:2600,y:300},
+    {type:'mking',   x:2350,y:450},
+    // Ruins
+    {type:'specter', x:200, y:1500},{type:'specter', x:600, y:1700},{type:'cultist',x:400,y:1900},
+    {type:'cultist', x:700, y:1600},
+    {type:'rnecro',  x:470, y:1700},
+    {type:'standwanderer', x:300, y:1860},
+    // Castle
+    {type:'cknight', x:2100,y:1450},{type:'cknight',x:2400,y:1700},{type:'darkwiz',x:2200,y:1600},
+    {type:'darkwiz', x:2600,y:1500},
+    {type:'slord',   x:2350,y:1600},
+    // Throne
+    {type:'darktsar',x:1400,y:1930},
+    // Home zone — void emperor (dormant until all 6 stones collected)
+    {type:'voidemperor',x:1300,y:1560}
+  ];
+  for(const p of placements){
+    const t=ENEMY_TYPES[p.type];
+    enemies.push({
+      etype:p.type, x:p.x, y:p.y, hp:t.hp, maxHp:t.hp,
+      atk:t.atk, def:t.def, xp:t.xp, gold:t.gold, diff:t.diff,
+      lbl:t.lbl, weapon:t.weapon, col:t.col, boss:!!t.boss,
+      finalBoss:!!t.finalBoss, standUser:!!t.standUser, voidBoss:!!t.voidBoss,
+      hx:p.x, hy:p.y, wAngle:Math.random()*Math.PI*2,
+      wTimer:Math.random()*3, alive:true, respawn:0, wf:0, wt:0,
+      stunnedT:0
+    });
+  }
+  totalEnemies=enemies.length;
+  // Void emperor starts dormant — activated by checkVoidEmperorTrigger()
+  const ve=enemies.find(e=>e.voidBoss);
+  if(ve) ve.alive=false;
+}
+
+// ============================================================
+// COLLISION
+// ============================================================
+function cCirc(ax,ay,ar,bx,by,br){const dx=ax-bx,dy=ay-by,d=ar+br;return dx*dx+dy*dy<d*d;}
+function cRect(cx,cy,cr,rx,ry,rw,rh){
+  const nx=Math.max(rx,Math.min(cx,rx+rw)),ny=Math.max(ry,Math.min(cy,ry+rh));
+  const dx=cx-nx,dy=cy-ny;return dx*dx+dy*dy<cr*cr;
+}
+
+// World obstacles (trees/rocks per zone)
+const OBSTACLES=[];
+(function buildObstacles(){
+  // Forest trees
+  const rng=(seed,min,max)=>{let s=seed;s^=s<<13;s^=s>>17;s^=s<<5;return min+((s>>>0)%(max-min));};
+  for(let i=0;i<60;i++){
+    const x=rng(i*1307+13,20,900), y=rng(i*2311+7,20,900);
+    OBSTACLES.push({x,y,r:20+rng(i*4441,0,16),type:'tree',zone:'forest'});
+  }
+  // Mountain rocks
+  for(let i=0;i<40;i++){
+    const x=rng(i*1913+21,1890,2780), y=rng(i*3517+9,20,900);
+    OBSTACLES.push({x,y,r:18+rng(i*5521,0,14),type:'rock',zone:'mountain'});
+  }
+  // Ruins pillars
+  for(let i=0;i<35;i++){
+    const x=rng(i*2207+17,20,900), y=rng(i*3119+11,1270,2180);
+    OBSTACLES.push({x,y,r:14+rng(i*6631,0,12),type:'pillar',zone:'ruins'});
+  }
+  // Castle walls
+  for(let i=0;i<30;i++){
+    const x=rng(i*2503+23,1890,2780), y=rng(i*4127+3,1270,2180);
+    OBSTACLES.push({x,y,r:16+rng(i*7741,0,10),type:'wall',zone:'castle'});
+  }
+  // Village houses
+  OBSTACLES.push(
+    {x:1080,y:900, r:0, type:'building', bw:90,bh:80},
+    {x:1550,y:1200,r:0, type:'building', bw:80,bh:75},
+    {x:1300,y:1350,r:0, type:'building', bw:100,bh:85},
+    // Shops per zone
+    {x:1200,y:1050,r:0, type:'shop',     bw:80,bh:70, zone:'village'},
+    {x:600, y:500,  r:0, type:'shop',    bw:80,bh:70, zone:'forest'},
+    {x:2150,y:350,  r:0, type:'shop',    bw:80,bh:70, zone:'mountain'},
+    {x:600, y:1700, r:0, type:'shop',    bw:80,bh:70, zone:'ruins'},
+    {x:2150,y:1600, r:0, type:'shop',    bw:80,bh:70, zone:'castle'}
+  );
+})();
+
+const SHOP_TRIGGERS=[];
+for(const o of OBSTACLES){
+  if(o.type==='shop'){
+    SHOP_TRIGGERS.push({x:o.x+o.bw/2-25,y:o.y+o.bh-10,w:50,h:20,zone:o.zone});
+  }
+}
+
+function blocked(nx,ny){
+  if(nx<P_R||nx>WORLD_W-P_R||ny<P_R||ny>WORLD_H-P_R) return true;
+  for(const o of OBSTACLES){
+    if(o.type==='building'||o.type==='shop'){
+      if(cRect(nx,ny,P_R,o.x,o.y,o.bw,o.bh)) return true;
+    } else if(o.r>0){
+      if(cCirc(nx,ny,P_R,o.x,o.y,o.r-4)) return true;
+    }
+  }
+  return false;
+}
+
+// ============================================================
+// CAMERA
+// ============================================================
+function updateCam(){
+  camera.x=Math.max(0,Math.min(WORLD_W-CW,  player.x-CW/2));
+  camera.y=Math.max(0,Math.min(WORLD_H-GAME_H,player.y-GAME_H/2));
+}
+function W(wx){return wx-camera.x+screenShake.x;}
+function G(wy){return wy-camera.y+screenShake.y;}
+
+// ============================================================
+// ZONE DETECTION
+// ============================================================
+function getZone(x,y){
+  for(const z of ZONES) if(x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h) return z;
+  return null;
+}
+function checkZoneEntry(){
+  const z=getZone(player.x,player.y);
+  if(z&&z.id!==currentZoneId){
+    currentZoneId=z.id;
+    zoneBanner={name:z.name,t:3};
+  }
+}
+
+// ============================================================
+// SHOP
+// ============================================================
+const ZONE_SHOPS={
+  village:[
+    {id:'hpot',  name:'Health Potion', desc:'Restore 40 HP',      cost:20},
+    {id:'mpot',  name:'Mana Potion',   desc:'Restore 30 Mana',    cost:22},
+    {id:'atk',   name:'Sword Upgrade', desc:'+8 Attack',          cost:35},
+    {id:'def',   name:'Iron Shield',   desc:'+5 Defense',         cost:30},
+    {id:'spell_bash',   name:'🛡 Shield Bash',  desc:'Unlock: ← Slash left',  cost:50},
+    {id:'spell_smash',  name:'💥 Power Smash',  desc:'Unlock: ↓ Slash down',  cost:60},
+  ],
+  forest:[
+    {id:'hpot',  name:'Elixir',        desc:'Restore 60 HP',      cost:30},
+    {id:'mpot',  name:'Mana Crystal',  desc:'Restore 40 Mana',    cost:32},
+    {id:'atk',   name:'Forest Blade',  desc:'+12 Attack',         cost:55},
+    {id:'maxhp', name:'Life Seed',     desc:'+25 Max HP',         cost:60},
+    {id:'spell_fireball', name:'🔥 Fireball',  desc:'Unlock: Circle CW',    cost:80},
+    {id:'spell_mend',     name:'💚 Mend',       desc:'Unlock: ↑ Slash up',   cost:70},
+  ],
+  mountain:[
+    {id:'hpot',  name:'Battle Brew',   desc:'Restore 80 HP',      cost:45},
+    {id:'mpot',  name:'Storm Vial',    desc:'Restore 50 Mana',    cost:50},
+    {id:'atk',   name:'Mountain Axe',  desc:'+16 Attack',         cost:80},
+    {id:'def',   name:'Stone Armor',   desc:'+12 Defense',        cost:75},
+    {id:'spell_iceblast', name:'❄ Ice Blast',  desc:'Unlock: Circle CCW',   cost:90},
+    {id:'maxmana',name:'Mana Well',    desc:'+30 Max Mana',       cost:85},
+  ],
+  ruins:[
+    {id:'hpot',  name:'Ancient Flask', desc:'Restore 100 HP',     cost:60},
+    {id:'mpot',  name:'Arcane Dust',   desc:'Restore 60 Mana',    cost:65},
+    {id:'atk',   name:'Relic Blade',   desc:'+20 Attack',         cost:100},
+    {id:'def',   name:'Ruin Ward',     desc:'+15 Defense',        cost:95},
+    {id:'spell_lightning',name:'⚡ Lightning',desc:'Unlock: Zigzag', cost:120},
+    {id:'maxmana',name:'Arcane Tome',  desc:'+40 Max Mana',       cost:110},
+  ],
+  castle:[
+    {id:'hpot',  name:'Dragon Blood',  desc:'Full HP restore',    cost:100},
+    {id:'mpot',  name:'Void Mana',     desc:'Full Mana restore',  cost:100},
+    {id:'atk',   name:'Shadow Blade',  desc:'+25 Attack',         cost:150},
+    {id:'def',   name:'Void Armor',    desc:'+20 Defense',        cost:140},
+    {id:'maxhp', name:'Soul Vessel',   desc:'+40 Max HP',         cost:160},
+  ]
+};
+let shopState={zone:'village',items:[],msg:'',msgT:0};
+let shopCooldown=0;
+let shopCooldownNotified=false;
+
+function enterShop(zone){
+  shopState.zone=zone;
+  shopState.items=ZONE_SHOPS[zone]||ZONE_SHOPS.village;
+  shopState.msg='';
+  gameState='shop';
+}
+
+function leaveShop(){
+  gameState='overworld';
+  shopCooldown=10;
+  saveGame();
+  updateCam();
+}
+
+function shopClick(mx,my){
+  const items=shopState.items;
+  const startY=160;
+  for(let i=0;i<items.length;i++){
+    const by=startY+i*64;
+    if(mx>=80&&mx<=720&&my>=by&&my<=by+54){
+      buyItem(items[i]);
+      return;
+    }
+  }
+  // Close button
+  if(mx>=700&&my>=30&&my<=60) leaveShop();
+}
+
+function buyItem(item){
+  if(item.id.startsWith('spell_')&&unlockedSpells.has(item.id.slice(6))){shopState.msg='Already unlocked!';shopState.msgT=2;return;}
+  if(coins<item.cost){shopState.msg='Not enough coins!';shopState.msgT=2;return;}
+  coins-=item.cost;
+  if(item.id==='hpot'){
+    const amt=item.cost>=100?player.maxHp:item.cost>=60?100:item.cost>=45?80:item.cost>=30?60:40;
+    player.hp=Math.min(player.maxHp,player.hp+amt);
+    shopState.msg=`Restored ${amt} HP!`;
+  } else if(item.id==='mpot'){
+    const amt=item.cost>=100?player.maxMana:item.cost>=65?60:item.cost>=50?50:item.cost>=32?40:30;
+    player.mana=Math.min(player.maxMana,player.mana+amt);
+    shopState.msg=`Restored ${amt} Mana!`;
+  } else if(item.id==='atk'){
+    const gain=item.cost>=150?25:item.cost>=100?20:item.cost>=80?16:item.cost>=55?12:8;
+    player.atk+=gain;shopState.msg=`ATK +${gain}!`;
+  } else if(item.id==='def'){
+    const gain=item.cost>=140?20:item.cost>=95?15:item.cost>=75?12:item.cost>=48?8:5;
+    player.def+=gain;shopState.msg=`DEF +${gain}!`;
+  } else if(item.id==='maxhp'){
+    const gain=item.cost>=160?40:item.cost>=85?30:item.cost>=60?25:item.cost>=40?20:15;
+    player.maxHp+=gain;player.hp=Math.min(player.hp+gain,player.maxHp);
+    shopState.msg=`Max HP +${gain}!`;
+  } else if(item.id==='maxmana'){
+    player.maxMana+=30;player.mana=Math.min(player.mana+30,player.maxMana);
+    shopState.msg='Max Mana +30!';
+  } else if(item.id.startsWith('spell_')){
+    const spellKey=item.id.slice(6);
+    if(unlockedSpells.has(spellKey)){shopState.msg='Already unlocked!';coins+=item.cost;return;}
+    unlockedSpells.add(spellKey);
+    shopState.msg=`${SPELLS[spellKey]?SPELLS[spellKey].name:spellKey} unlocked!`;
+  }
+  shopState.msgT=2.5;
+}
+
+// ============================================================
+// SKILLS
+// ============================================================
+const SKILL_DEFS={
+  warrior:[
+    {id:'w_atk',  name:'Power Strike',  desc:'+10 ATK',          cost:1, apply:p=>{p.atk+=10;}},
+    {id:'w_def',  name:'Iron Body',     desc:'+8 DEF',           cost:1, apply:p=>{p.def+=8;}},
+    {id:'w_hp',   name:'Vitality',      desc:'+30 Max HP',       cost:1, apply:p=>{p.maxHp+=30;p.hp=Math.min(p.hp+30,p.maxHp);}},
+    {id:'w_crit', name:'Counter Strike',desc:'+10% Crit Chance', cost:2, apply:p=>{p.critChance=(p.critChance||0)+0.10;}},
+    {id:'w_berserk',name:'Berserker',   desc:'+20 ATK, -10 DEF', cost:3, apply:p=>{p.atk+=20;p.def=Math.max(0,p.def-10);}},
+  ],
+  mage:[
+    {id:'m_mana', name:'Arcane Pool',   desc:'+30 Max Mana',     cost:1, apply:p=>{p.maxMana+=30;p.mana=Math.min(p.mana+30,p.maxMana);}},
+    {id:'m_power',name:'Spell Power',   desc:'+15% spell damage',cost:1, apply:p=>{p.spellPower=(p.spellPower||1)+0.15;}},
+    {id:'m_regen',name:'Mana Regen',    desc:'Regen 5 mana/turn',cost:2, apply:p=>{p.manaRegen=(p.manaRegen||0)+5;}},
+    {id:'m_double',name:'Double Cast',  desc:'10% chance 2x spell',cost:2,apply:p=>{p.doubleCast=(p.doubleCast||0)+0.10;}},
+    {id:'m_surge', name:'Arcane Surge', desc:'+30% spell mul',   cost:3, apply:p=>{p.arcaneSurge=(p.arcaneSurge||1)+0.30;}},
+  ],
+  scholar:[
+    {id:'s_timer',name:'Quick Study',   desc:'+1s vocab timer',  cost:1, apply:p=>{p.vocabBonus=(p.vocabBonus||0)+1;}},
+    {id:'s_xp',   name:'Fast Learner',  desc:'+15% XP',          cost:1, apply:p=>{p.xpBonus=(p.xpBonus||1)+0.15;}},
+    {id:'s_gold', name:'Treasure Eye',  desc:'+20% Gold',        cost:1, apply:p=>{p.goldBonus=(p.goldBonus||1)+0.20;}},
+    {id:'s_crit', name:'Critical Knowledge',desc:'Perfect=2x dmg',cost:2,apply:p=>{p.critKnowledge=true;}},
+    {id:'s_memory',name:'Eidetic Memory',desc:'Never timeout',   cost:3, apply:p=>{p.noTimeout=true;}},
+  ]
+};
+const skillsBought=new Set();
+
+// ============================================================
+// LEVEL UP
+// ============================================================
+function gainXP(amount){
+  const total=Math.floor(amount*(player.xpBonus||1));
+  player.xp+=total;
+  const needed=XP_TABLE[player.level-1]||9999;
+  if(player.xp>=needed&&player.level<20){
+    player.xp-=needed;
+    player.level++;
+    skillPoints++;
+    sessionLevels++;
+    updateBountyProgress('levels',1);
+    const pool=[...UPGRADES];
+    shuffle(pool);
+    const choices=pool.slice(0,3);
+    levelUpState={choices};
+    gameState='levelup';
+    checkAchievement('level10',player.level>=10);
+    checkAchievement('level20',player.level>=20);
+  }
+  wordsLearned.add('earned');
+  if(wordsLearned.size>=30) checkAchievement('scholar',true);
+}
+
+function chooseLevelUpgrade(idx){
+  if(!levelUpState) return;
+  const c=levelUpState.choices[idx];
+  if(c) c.apply(player);
+  levelUpState=null;
+  gameState='overworld';
+  saveGame();
+}
+
+function levelUpClick(mx,my){
+  if(!levelUpState) return;
+  const choices=levelUpState.choices;
+  const startX=CW/2-380;
+  for(let i=0;i<choices.length;i++){
+    const bx=startX+i*260;
+    if(mx>=bx&&mx<=bx+240&&my>=GAME_H/2-80&&my<=GAME_H/2+80){
+      chooseLevelUpgrade(i);
+      return;
+    }
+  }
+}
+
+// ============================================================
+// ACHIEVEMENTS
+// ============================================================
+function checkAchievement(id,condition=true){
+  if(!condition) return;
+  if(achievements.includes(id)) return;
+  const def=ACHIEVEMENTS.find(a=>a.id===id);
+  if(!def) return;
+  achievements.push(id);
+  achievementPopups.push({name:def.name,t:3});
+}
+
+// ============================================================
+// FLOATING NUMBERS
+// ============================================================
+function addFloat(x,y,text,color='#fff'){
+  floatingNums.push({x:W(x),y:G(y),text,color,t:1.5});
+}
+function addFloatScreen(x,y,text,color='#fff'){
+  floatingNums.push({x,y,text,color,t:1.5,screen:true});
+}
+
+// ============================================================
+// SHUFFLE
+// ============================================================
+function shuffle(a){const r=[...a];for(let i=r.length-1;i>0;i--){const j=0|Math.random()*(i+1);[r[i],r[j]]=[r[j],r[i]];}return r;}
+
+// ============================================================
+// BATTLE
+// ============================================================
+function startBattle(enemy){
+  const pool=shuffle([...VOCAB[enemy.diff]]);
+  battle={
+    enemy,pool,pi:0,question:null,choices:[],
+    phase:'wordchallenge',
+    gestureTimer:5,
+    wordTimer:4,
+    waitT:0,
+    flashT:0,shakeT:0,
+    pendingSpell:null,
+    correctMul:1,correctComboMul:1,
+    gestureTrail:[],
+    spellAnim:{t:0,name:'',icon:''},
+    answered:false,
+    log:[`${enemy.lbl} appears!`],
+    endResult:false,
+    playerStunned:0,
+    enemySlowed:0,
+    tsar:{phase:1,shakeT:0,summonActive:false},
+    wand:{phase:1,barrageCount:0},
+    yourTurnT:1.5
+  };
+  if(enemy.finalBoss) battle.tsar.phase=1;
+  // Stand Wanderer intro cutscene (first encounter)
+  if(enemy.standUser&&!bossesDefeated.has(enemy.etype)){
+    nextQ();
+    gameState='battle';
+    showCutscene('stand_wanderer_intro',()=>{gameState='battle';});
+    return;
+  }
+  nextQ();
+  gameState='battle';
+}
+
+function nextQ(){
+  const b=battle;
+  if(b.pi>=b.pool.length){b.pool=shuffle(b.pool);b.pi=0;}
+  b.question=b.pool[b.pi++];
+  const wrong=shuffle(ALL_VOCAB.filter(w=>w!==b.question)).slice(0,3).map(w=>w.en);
+  b.choices=shuffle([b.question.en,...wrong]);
+  wordsLearned.add(b.question.ru);
+  b.wordTimer=4+(player.vocabBonus||0);
+  b.answered=false;
+}
+
+function recognizeGesture(){
+  const b=battle;
+  if(!b||b.phase!=='gesture') return;
+  const pts=gesture.pts;
+  if(pts.length<3){applySpell('slash');return;}
+
+  const startX=pts[0].x,startY=pts[0].y;
+  const endX=pts[pts.length-1].x,endY=pts[pts.length-1].y;
+  const netX=endX-startX, netY=endY-startY;
+  let pathLen=0;
+  for(let i=1;i<pts.length;i++){
+    const dx=pts[i].x-pts[i-1].x, dy=pts[i].y-pts[i-1].y;
+    pathLen+=Math.sqrt(dx*dx+dy*dy);
+  }
+
+  b.gestureTrail=[...pts];
+
+  // Detect zigzag
+  let reversals=0;
+  let lastDirX=0;
+  for(let i=1;i<pts.length;i++){
+    const dx=pts[i].x-pts[i-1].x;
+    if(Math.abs(dx)>5){
+      const d=dx>0?1:-1;
+      if(lastDirX!==0&&d!==lastDirX) reversals++;
+      lastDirX=d;
+    }
+  }
+  if(reversals>=2&&pathLen>80){applySpell('lightning');return;}
+
+  // Detect circle (closedness)
+  const closedness=Math.sqrt(netX*netX+netY*netY)/pathLen;
+  if(closedness<0.35&&pathLen>100){
+    // CW vs CCW via cross product of first/last segment
+    let cross=0;
+    const n=pts.length;
+    for(let i=0;i<n-1;i++){
+      cross+=(pts[i].x-pts[0].x)*(pts[(i+1)%n].y-pts[0].y)-
+             (pts[i].y-pts[0].y)*(pts[(i+1)%n].x-pts[0].x);
+    }
+    applySpell(cross>0?'fireball':'iceblast');
+    return;
+  }
+
+  // Linear gestures
+  if(Math.abs(netX)>Math.abs(netY)*2){
+    if(netX>80) applySpell('slash');
+    else if(netX<-80) applySpell('bash');
+    else applySpell('slash');
+  } else if(Math.abs(netY)>Math.abs(netX)*2){
+    if(netY>60) applySpell('smash');
+    else if(netY<-60) applySpell('mend');
+    else applySpell('slash');
+  } else {
+    applySpell('slash');
+  }
+}
+
+function applySpell(spellKey){
+  const b=battle;
+  // Fall back to slash if spell not yet unlocked
+  if(spellKey!=='slash'&&!unlockedSpells.has(spellKey)){
+    b.spellAnim={t:1.2,name:'LOCKED — Buy at shop!',icon:'🔒'};
+    spellKey='slash';
+  }
+  const spell=SPELLS[spellKey];
+  if(!spell) return;
+
+  spellsUsed.add(spellKey);
+  if(spellsUsed.size>=7) checkAchievement('spell_master',true);
+
+  // Mana check — fall back to slash if short on mana
+  let activeSpell=spell;
+  if(spell.mana>0&&player.mana<spell.mana){
+    b.spellAnim={t:1.0,name:'NOT ENOUGH MANA — Basic Strike',icon:'💧'};
+    activeSpell=SPELLS['slash'];
+  } else {
+    player.mana=Math.max(0,player.mana-spell.mana);
+    b.spellAnim={t:1.0,name:spell.name,icon:spell.icon};
+  }
+
+  // Fire the spell using the mult stored when the player got the word right
+  executeDamage(activeSpell, b.correctMul||1.0, b.correctComboMul||1.0, true);
+}
+
+function doAnswer(choice){
+  const b=battle;
+  if(!b||b.answered||b.phase!=='wordchallenge') return;
+  b.answered=true;
+  b.pickedChoice=choice;
+
+  const correct=(choice===b.question.en);
+
+  if(correct){
+    wordsLearned.add(b.question.ru);
+    player.combo=(player.combo||0)+1;
+    if(player.combo>player.maxCombo) player.maxCombo=player.combo;
+    checkAchievement('combo5',player.combo>=5);
+    // Word mastery
+    wordMastery[b.question.ru]=(wordMastery[b.question.ru]||0)+1;
+    if(wordMastery[b.question.ru]===3){
+      player.xp+=15;
+      achievementPopups.push({name:`Word Mastered: ${b.question.ru}`,t:2.5});
+    }
+    // Bounty tracking
+    updateBountyProgress('correct',1);
+    checkAbsoluteBounties();
+    // Stand word progress
+    if(!playerStand.unlocked){playerStand.wordsToward++;checkStandUnlock();}
+    // Store multipliers so applySpell can use them after the gesture
+    b.correctMul=1.0;
+    b.correctComboMul=Math.min(1+player.combo*0.2,2.5);
+    b.log.unshift(`CORRECT! x${player.combo} combo! Now draw your spell!`);
+    // Transition to gesture phase — player now picks their attack
+    b.phase='gesture';
+    b.gestureTimer=5;
+    b.gestureTrail=[];
+  } else {
+    player.combo=0;
+    b.correctMul=0.5;
+    b.correctComboMul=1;
+    b.log.unshift(`Wrong! "${b.question.en}" — basic strike!`);
+    // Wrong answer: basic slash at half power, no gesture phase
+    executeDamage(SPELLS['slash'],0.5,1,false);
+  }
+}
+
+function doTimeout(){
+  const b=battle;
+  if(!b||b.phase!=='wordchallenge') return;
+  if(b.answered) return;
+  b.answered=true;
+  player.combo=0;
+  b.log.unshift('TOO SLOW! Basic strike (25% power)!');
+  const mult=player.noTimeout?1.0:0.25;
+  executeDamage(SPELLS['slash'],mult,1,false);
+}
+
+function executeDamage(spell,mult,comboMul,correct){
+  const b=battle;
+  if(!spell) return;
+
+  if(spell.type==='heal'){
+    const healAmt=Math.floor(player.maxHp*spell.heal*mult);
+    player.hp=Math.min(player.maxHp,player.hp+healAmt);
+    addFloatScreen(200,280,`+${healAmt}`,spell.color);
+    b.flashT=0.3;
+    finishPlayerTurn();
+    return;
+  }
+
+  // Stand Wanderer dodge (20% deflect)
+  if(b.enemy.standUser&&Math.random()<0.20&&mult>0){
+    b.log.unshift('STAND DEFLECTS THE STRIKE!');
+    addFloatScreen(630,280,'DEFLECTED!','#4444ff');
+    b.flashT=0.2;
+    finishPlayerTurn();
+    return;
+  }
+
+  // Soft ATK cap for balance (effective ATK never exceeds 115)
+  const effAtk=Math.min(player.atk,115);
+  let base=effAtk*spell.mul;
+  base*=mult*comboMul;
+  base*=(player.spellPower||1);
+  base*=(player.arcaneSurge||1);
+
+  // Crit
+  let crit=false;
+  if(Math.random()<(player.critChance||0)){base*=2;crit=true;}
+  if(correct&&player.critKnowledge&&mult===1.0){base*=2;crit=true;}
+
+  // Double cast
+  if(correct&&player.doubleCast&&Math.random()<player.doubleCast){base*=2;}
+
+  const def=b.enemy.def*(b.enemySlowed>0?0.7:1);
+  const dmg=Math.max(1,Math.floor(base-def));
+
+  b.enemy.hp=Math.max(0,b.enemy.hp-dmg);
+  b.flashT=0.4;
+
+  addFloatScreen(630,280,`${crit?'CRIT! ':''}${dmg}`,crit?'#ff8800':spell.color);
+
+  if(spell.stun) b.playerStunned=0; // stun enemy next turn
+  if(spell.slow) b.enemySlowed=2;
+
+  // Final boss phase transitions
+  if(b.enemy.finalBoss) updateTsarPhase(b);
+
+  if(b.enemy.hp<=0){
+    endBattle(true);
+    return;
+  }
+
+  finishPlayerTurn();
+}
+
+function updateTsarPhase(b){
+  const pct=b.enemy.hp/b.enemy.maxHp;
+  if(pct<0.3&&b.tsar.phase<3){
+    b.tsar.phase=3;
+    b.log.unshift('THE DARK TSAR ENRAGES!');
+    screenShake.t=1;
+    b.enemy.atk=Math.floor(b.enemy.atk*1.4);
+  } else if(pct<0.6&&b.tsar.phase<2){
+    b.tsar.phase=2;
+    b.log.unshift('DARK TSAR ENTERS SHADOW PHASE!');
+  }
+}
+
+function finishPlayerTurn(){
+  const b=battle;
+  b.pendingSpell=null;
+  b.phase='enemyturn';
+  b.waitT=0.8;// delay then enemy attacks
+}
+
+function enemyTurn(){
+  const b=battle;
+  if(!b) return;
+
+  let atkMul=1;
+  if(b.enemy.finalBoss&&b.tsar.phase===3) atkMul=1.5;
+  if(b.enemy.finalBoss&&b.tsar.phase===2) atkMul=1.2;
+
+  // Void Emperor phase escalation
+  if(b.enemy.voidBoss){
+    const vhp=b.enemy.hp/b.enemy.maxHp;
+    if(vhp<0.25) atkMul=2.2;       // Phase 3: devastating
+    else if(vhp<0.5) atkMul=1.6;   // Phase 2: strong
+    // Phase 2: 30% chance to void drain (steals 10 mana)
+    if(vhp<0.5&&Math.random()<0.30){
+      const drained=Math.min(player.mana,10);
+      player.mana=Math.max(0,player.mana-drained);
+      b.log.unshift(`Void Emperor drains ${drained} mana from you!`);
+      addFloatScreen(180,260,`-${drained} MANA`,'#8800ff');
+    }
+    // Phase 3: 25% chance to void echo (doubles next attack)
+    if(vhp<0.25&&Math.random()<0.25){
+      atkMul*=1.8;
+      b.log.unshift('VOID ECHO — the Emperor strikes twice!');
+      screenShake.t=0.6;
+    }
+    // Phase 3: log warning
+    if(vhp<0.25&&!b.voidPhase3Warned){
+      b.voidPhase3Warned=true;
+      b.log.unshift('THE VOID EMPEROR ENTERS HIS FINAL FORM!');
+      screenShake.t=1.2;
+    }
+  }
+
+  // Steel Wanderer Stand Barrage (3 hits at 50% HP)
+  if(b.enemy.standUser){
+    const pct=b.enemy.hp/b.enemy.maxHp;
+    if(pct<=0.5&&b.wand.phase<2){
+      b.wand.phase=2;
+      b.log.unshift('STAND BARRAGE! THE STEEL WANDERER UNLEASHES HIS SPIRIT!');
+      screenShake.t=0.8;
+    }
+    if(b.wand.phase>=2){
+      // 3 rapid hits
+      let totalDmg=0;
+      for(let i=0;i<3;i++){
+        const hd=Math.max(1,Math.floor(b.enemy.atk*0.5-player.def*0.5));
+        totalDmg+=hd;
+      }
+      player.hp=Math.max(0,player.hp-totalDmg);
+      b.shakeT=0.6;
+      spawnBlood(185,220,18);
+      addFloatScreen(180,280,`BARRAGE -${totalDmg}`,'#ff0044');
+      b.log.unshift(`STAND BARRAGE hits for ${totalDmg} total!`);
+      if(player.manaRegen) player.mana=Math.min(player.maxMana,player.mana+player.manaRegen);
+      if(player.hp<=0){defeat();return;}
+      if(player.hp/player.maxHp<0.15){addFloatScreen(CW/2,200,'CLOSE CALL!','#ff8800');checkAchievement('close_call',true);}
+      b.phase='wordchallenge';nextQ();b.gestureTrail=[];b.yourTurnT=1;
+      return;
+    }
+  }
+
+  const slow=b.enemySlowed>0;
+  if(slow) b.enemySlowed--;
+
+  const baseDmg=b.enemy.atk*(slow?0.6:1)*atkMul;
+  const dmg=Math.max(1,Math.floor(baseDmg-player.def));
+  player.hp=Math.max(0,player.hp-dmg);
+  b.shakeT=0.4;
+  // Blood spray on hit — bigger splash for harder hits
+  const bloodAmt=dmg>30?16:dmg>15?10:6;
+  spawnBlood(185,220,bloodAmt);
+  addFloatScreen(180,280,`-${dmg}`,'#cc2222');
+  b.log.unshift(`${b.enemy.lbl} attacks for ${dmg}!`);
+
+  // Tsar phase 3: screen shake
+  if(b.enemy.finalBoss&&b.tsar.phase===3) screenShake.t=0.5;
+
+  // Mana regen
+  if(player.manaRegen) player.mana=Math.min(player.maxMana,player.mana+player.manaRegen);
+
+  if(player.hp<=0){
+    defeat();
+    return;
+  }
+
+  if(player.hp/player.maxHp<0.15){
+    addFloatScreen(CW/2,200,'CLOSE CALL!','#ff8800');
+    checkAchievement('close_call',true);
+  }
+
+  b.phase='wordchallenge';
+  nextQ();
+  b.gestureTrail=[];
+  b.yourTurnT=1;
+}
+
+function endBattle(victory){
+  const b=battle;
+  if(victory){
+    const t=ENEMY_TYPES[b.enemy.etype];
+    const goldRange=b.enemy.gold;
+    let g=goldRange[0]+(0|Math.random()*(goldRange[1]-goldRange[0]));
+    g=Math.floor(g*(player.goldBonus||1));
+    coins+=g;
+    const xpGain=b.enemy.xp;
+    gainXP(xpGain);
+    b.enemy.alive=false;
+    b.enemy.respawn=b.enemy.voidBoss?9999:(b.enemy.boss?150:12);
+    enemiesDefeated++;
+    checkAchievement('first_blood',true);
+    // Kill mastery & bounties
+    trackKillMastery(b.enemy.etype);
+    updateBountyProgress('kill',1);
+    updateBountyProgress('gold',g);
+    if(b.enemy.boss) updateBountyProgress('boss',1);
+    if(player.hp>=player.maxHp) updateBountyProgress('fullhp',1);
+    checkAbsoluteBounties();
+    // Stand progress
+    if(!playerStand.unlocked){
+      playerStand.killsToward++;
+      checkStandUnlock();
+    } else if(playerStand.cooldown>0){
+      playerStand.cooldown--;
+    }
+    // Boss defeated tracking → Natasha stage + boss stone awards
+    if(b.enemy.boss&&!bossesDefeated.has(b.enemy.etype)){
+      bossesDefeated.add(b.enemy.etype);
+      const stageMap={fguardian:1,mking:2,rnecro:3,standwanderer:3,slord:4,darktsar:5};
+      const newStage=stageMap[b.enemy.etype]||natashaStage;
+      if(newStage>natashaStage) natashaStage=newStage;
+      // Award boss soul stone (first kill only)
+      awardBossStone(b.enemy.etype);
+    }
+    // Void Emperor defeated → home zone unlock
+    if(b.enemy.voidBoss){
+      b.log.unshift('THE VOID EMPEROR HAS BEEN DEFEATED!');
+      b.endResult=true;b.phase='end';b.waitT=2;
+      b.pendingCutscene='home_unlock';b.pendingGameState='overworld';
+      b.pendingCallback=()=>{
+        homeZoneUnlocked=true;
+        natashaTaken=false;
+        natashaStage=6;
+        // Move Natasha to home zone
+        const natv=villagers.find(v=>v.id==='natasha');
+        if(natv){natv.x=1230;natv.y=1550;}
+        saveGame();
+      };
+      return;
+    }
+    if(player.hp/player.maxHp<0.15) checkAchievement('close_call',true);
+    b.log.unshift(`Victory! +${g} coins, +${xpGain} XP!`);
+    b.endResult=true;
+    b.phase='end';
+    b.waitT=2;
+    // Boss zone cutscene
+    if(b.enemy.boss){
+      const csMap={fguardian:'forest_cleared',mking:'mountain_cleared',rnecro:'ruins_cleared',standwanderer:'stand_wanderer_intro',slord:'castle_cleared'};
+      if(b.enemy.finalBoss){
+        // Dark Tsar: stone cutscene, then check if all stones trigger void emperor
+        b.pendingCutscene='tsar_stone';
+        b.pendingCallback=()=>{ checkVoidEmperorTrigger(); };
+      } else if(b.enemy.etype==='slord'){
+        b.pendingCutscene='castle_cleared';
+        b.pendingSecondCutscene='natasha_love';
+      } else if(b.enemy.etype==='standwanderer'){
+        // no zone cutscene
+      } else {
+        b.pendingCutscene=csMap[b.enemy.etype]||null;
+      }
+    }
+  } else {
+    b.endResult=false;
+    b.phase='end';
+    b.waitT=2;
+  }
+}
+
+function awardBossStone(etype){
+  const stone=BOSS_SOUL_STONES[etype];
+  if(!stone||bossStoneRelics.has(stone.id)) return;
+  bossStoneRelics.add(stone.id);
+  // Apply stone bonus
+  const bn=stone.bonus;
+  if(bn.maxHp){player.maxHp+=bn.maxHp;player.hp=Math.min(player.hp+bn.maxHp,player.maxHp);}
+  if(bn.atk) player.atk+=bn.atk;
+  if(bn.def) player.def+=bn.def;
+  if(bn.critChance) player.critChance=(player.critChance||0)+bn.critChance;
+  if(bn.spellPower) player.spellPower=(player.spellPower||1)+bn.spellPower;
+  if(bn.maxMana){player.maxMana+=bn.maxMana;player.mana=Math.min(player.mana+bn.maxMana,player.maxMana);}
+  if(bn.regen) player.stoneRegen=(player.stoneRegen||0)+bn.regen;
+  if(bn.standBonus) player.standBonus=(player.standBonus||0)+bn.standBonus;
+  achievementPopups.push({name:`★ ${stone.name} — ${stone.desc}`,t:6});
+  addFloat(player.x,player.y-40,`★ ${stone.name}`,stone.col);
+  saveGame();
+}
+
+function checkVoidEmperorTrigger(){
+  if(voidEmperorActive) return;
+  const allStones=BOSS_STONE_ORDER.every(k=>bossStoneRelics.has(BOSS_SOUL_STONES[k].id));
+  if(!allStones) return;
+  voidEmperorActive=true;
+  natashaTaken=true;
+  natashaStage=5; // freeze Natasha dialogue at "please come back" level
+  // Activate the void emperor enemy
+  const ve=enemies.find(e=>e.voidBoss);
+  if(ve){ve.alive=true;ve.hp=ve.maxHp;}
+  // Show stones_unite cutscene, then void_emperor_intro
+  showCutscene('stones_unite',()=>{
+    gameState='overworld';updateCam();
+    achievementPopups.push({name:'THE VOID EMPEROR HAS APPEARED — Find him at the Home zone!',t:6});
+  });
+}
+
+function defeat(){
+  const b=battle;
+  player.hp=0;
+  player.combo=0;
+  // Massive blood burst on death
+  spawnBlood(185,220,40);
+  screenShake.t=1.2;
+  b.log.unshift(`KILLED BY ${b.enemy.lbl.toUpperCase()}!`);
+  deathState={t:3.5, phase:'dying', killMsg:`Slain by ${b.enemy.lbl}`, enemyName:b.enemy.lbl};
+  gameState='dying';
+  battle=null;
+}
+
+// ============================================================
+// UPDATE OVERWORLD
+// ============================================================
+function updateOverworld(dt){
+  let dx=0,dy=0;
+  if(keys['ArrowLeft']||keys['a']||keys['A']) dx-=1;
+  if(keys['ArrowRight']||keys['d']||keys['D']) dx+=1;
+  if(keys['ArrowUp']||keys['w']||keys['W']) dy-=1;
+  if(keys['ArrowDown']||keys['s']||keys['S']) dy+=1;
+  if(dx||dy){
+    const l=Math.sqrt(dx*dx+dy*dy);dx/=l;dy/=l;
+    if(dx) player.facing=dx>0?1:-1;
+    const spd=P_SPEED*dt;
+    const nx=player.x+dx*spd,ny=player.y+dy*spd;
+    if(!blocked(nx,player.y)) player.x=nx;
+    if(!blocked(player.x,ny)) player.y=ny;
+    player.wt+=dt;
+    if(player.wt>0.13){player.wt=0;player.wf=(player.wf+1)%4;}
+  } else { player.wf=0; }
+
+  // Shop triggers
+  let inShopZone=false;
+  for(const t of SHOP_TRIGGERS){
+    if(cRect(player.x,player.y,P_R,t.x,t.y,t.w,t.h)){
+      inShopZone=true;
+      if(shopCooldown>0){
+        if(!shopCooldownNotified){
+          addFloat(player.x,player.y-30,`Shop cooldown: ${Math.ceil(shopCooldown)}s`,'#ff8844');
+          shopCooldownNotified=true;
+        }
+      } else {
+        shopCooldownNotified=false;
+        enterShop(t.zone||currentZoneId);
+        return;
+      }
+    }
+  }
+  if(!inShopZone) shopCooldownNotified=false;
+
+  // Enemy AI + collision
+  for(const e of enemies){
+    if(!e.alive){
+      if(!e.voidBoss){
+        e.respawn-=dt;
+        if(e.respawn<=0){e.alive=true;e.hp=e.maxHp;e.x=e.hx;e.y=e.hy;}
+      }
+      continue;
+    }
+    const pdx=player.x-e.x,pdy=player.y-e.y;
+    const pdist=Math.sqrt(pdx*pdx+pdy*pdy);
+
+    if(pdist<150){
+      // Chase player
+      const spd=E_SPEED*dt*(e.stunnedT>0?0:1);
+      if(e.stunnedT>0) e.stunnedT-=dt;
+      else {
+        const ang=Math.atan2(pdy,pdx);
+        const nx=e.x+Math.cos(ang)*spd, ny=e.y+Math.sin(ang)*spd;
+        if(!blocked(nx,e.y)) e.x=nx;
+        if(!blocked(e.x,ny)) e.y=ny;
+      }
+    } else {
+      // Wander
+      e.wTimer-=dt;
+      if(e.wTimer<=0){e.wAngle=Math.atan2(e.hy-e.y,e.hx-e.x)+(Math.random()-0.5)*1.5;e.wTimer=1+Math.random()*2;}
+      const hx=e.hx-e.x,hy=e.hy-e.y;
+      if(hx*hx+hy*hy<120*120){
+        const nx=e.x+Math.cos(e.wAngle)*E_SPEED*dt;
+        const ny=e.y+Math.sin(e.wAngle)*E_SPEED*dt;
+        if(!blocked(nx,e.y)) e.x=nx;
+        if(!blocked(e.x,ny)) e.y=ny;
+      }
+    }
+    e.wt+=dt;if(e.wt>0.16){e.wt=0;e.wf=(e.wf+1)%4;}
+
+    if(cCirc(player.x,player.y,P_R,e.x,e.y,16)){startBattle(e);return;}
+  }
+
+  // Update villager wander
+  for(const v of villagers){
+    v.wt-=dt;
+    if(v.wt<=0){v.wAngle=Math.atan2(v.y-v.wy,v.x-v.wx)+(Math.random()-0.5)*2;v.wt=1.5+Math.random()*2.5;}
+    const hx=v.x-v.wx,hy=v.y-v.wy;
+    if(hx*hx+hy*hy<70*70){
+      const nx=v.x+Math.cos(v.wAngle)*28*dt,ny=v.y+Math.sin(v.wAngle)*28*dt;
+      if(!blocked(nx,v.y)) v.x=nx;
+      if(!blocked(v.x,ny)) v.y=ny;
+    } else {v.x+=(v.wx-v.x)*dt*0.5;v.y+=(v.wy-v.y)*dt*0.5;}
+    v.wft+=dt;if(v.wft>0.15){v.wft=0;v.wf=(v.wf+1)%4;}
+  }
+
+  // Update breakable respawn timers
+  for(const id of Object.keys(breakableStates)){
+    if(breakableStates[id]>0) breakableStates[id]-=dt;
+  }
+
+  if(interactCooldown>0) interactCooldown-=dt;
+
+  // Stone of the Forest HP regen
+  if(player.stoneRegen&&player.hp<player.maxHp){
+    player.hp=Math.min(player.maxHp,player.hp+player.stoneRegen*dt);
+  }
+
+  // Stand awaken cutscene
+  if(standJustUnlocked){
+    standJustUnlocked=false;
+    showCutscene('stand_awaken',()=>{zoneBanner={name:'Stand Awakened!',t:2};});
+    return;
+  }
+
+  checkZoneEntry();
+  if(zoneBanner.t>0) zoneBanner.t-=dt;
+  if(shopCooldown>0) shopCooldown=Math.max(0,shopCooldown-dt);
+  updateCam();
+}
+
+// ============================================================
+// UPDATE BATTLE
+// ============================================================
+function updateBlood(dt){
+  for(let i=bloodParticles.length-1;i>=0;i--){
+    const p=bloodParticles[i];
+    p.x+=p.vx*dt;p.y+=p.vy*dt;
+    p.vy+=220*dt; // gravity
+    p.vx*=0.96;
+    p.t-=dt;
+    p.alpha=Math.max(0,p.t/p.life);
+    if(p.t<=0) bloodParticles.splice(i,1);
+  }
+}
+
+function spawnBlood(sx,sy,count){
+  for(let i=0;i<count;i++){
+    const ang=Math.random()*Math.PI*2;
+    const spd=60+Math.random()*280;
+    const r=2+Math.random()*5;
+    const life=0.4+Math.random()*0.7;
+    bloodParticles.push({
+      x:sx+(Math.random()-0.5)*20,
+      y:sy+(Math.random()-0.5)*20,
+      vx:Math.cos(ang)*spd,
+      vy:Math.sin(ang)*spd-80,
+      r, life, t:life, alpha:1
+    });
+  }
+}
+
+function updateBattle(dt){
+  const b=battle;
+  updateBlood(dt);
+  if(!b) return;
+  if(b.flashT>0) b.flashT-=dt;
+  if(b.shakeT>0){b.shakeT-=dt;screenShake.x=Math.sin(b.shakeT*80)*5;screenShake.y=Math.sin(b.shakeT*90)*3;}
+  else {screenShake.x=0;screenShake.y=0;}
+  if(b.yourTurnT>0) b.yourTurnT-=dt;
+  if(b.spellAnim.t>0) b.spellAnim.t-=dt;
+
+  if(b.phase==='gesture'){
+    b.gestureTimer-=dt;
+    if(b.gestureTimer<=0){
+      // Ran out of time to draw — fire a basic slash using the correct-answer bonus
+      b.log.unshift('Too slow drawing! Basic strike!');
+      applySpell('slash');
+    }
+  } else if(b.phase==='wordchallenge'){
+    b.wordTimer-=dt;
+    if(b.wordTimer<=0&&!b.answered) doTimeout();
+  } else if(b.phase==='enemyturn'){
+    b.waitT-=dt;
+    if(b.waitT<=0) enemyTurn();
+  } else if(b.phase==='end'){
+    b.waitT-=dt;
+    if(b.waitT<=0){
+      if(gameState==='battle'){
+        if(b.pendingCutscene){
+          const key=b.pendingCutscene;
+          const key2=b.pendingSecondCutscene||null;
+          const next=b.pendingGameState||'overworld';
+          const cb=b.pendingCallback||null;
+          battle=null;
+          showCutscene(key,()=>{
+            if(key2){
+              showCutscene(key2,()=>{
+                if(cb) cb();
+                gameState=next;if(next==='overworld')updateCam();
+              });
+            } else {
+              if(cb) cb();
+              gameState=next;if(next==='overworld')updateCam();
+            }
+          });
+        } else {
+          const cb=b.pendingCallback||null;
+          if(cb) cb();
+          gameState='overworld';battle=null;updateCam();
+        }
+      }
+    }
+  }
+}
+
+// ============================================================
+// UPDATE FLOATING NUMS
+// ============================================================
+function updateFloatingNums(dt){
+  for(let i=floatingNums.length-1;i>=0;i--){
+    floatingNums[i].t-=dt;
+    floatingNums[i].y-=40*dt;
+    if(floatingNums[i].t<=0) floatingNums.splice(i,1);
+  }
+  for(let i=achievementPopups.length-1;i>=0;i--){
+    achievementPopups[i].t-=dt;
+    if(achievementPopups[i].t<=0) achievementPopups.splice(i,1);
+  }
+}
+
+// ============================================================
+// DRAW HELPERS
+// ============================================================
+function rRect(x,y,w,h,r,fill,stroke,lw){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();
+  if(fill){ctx.fillStyle=fill;ctx.fill();}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||2;ctx.stroke();}
+}
+
+function drawHPBar(x,y,w,h,hp,maxHp,color,label){
+  rRect(x,y,w,h,4,'#111','#333',1);
+  const pct=hp/maxHp;
+  const fc=pct>.5?color:pct>.25?'#f0c040':'#f85149';
+  rRect(x+1,y+1,Math.max(0,(w-2)*pct),h-2,3,fc);
+  ctx.fillStyle='#fff';ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`${label}: ${hp}/${maxHp}`,x+w/2,y+h/2+4);
+}
+
+// ============================================================
+// DRAW CHARACTER
+// ============================================================
+function drawHuman(sx,sy,s,col,f,weapon){
+  ctx.save();ctx.translate(sx,sy);
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath();ctx.ellipse(0,22*s,15*s,5*s,0,0,Math.PI*2);ctx.fill();
+  // Boots
+  ctx.fillStyle=col.boots||'#3a2810';
+  ctx.fillRect(-9*s,(13+(f===1?2:0))*s,7*s,8*s);
+  ctx.fillRect(2*s,(13+(f===3?2:0))*s,7*s,8*s);
+  // Legs
+  ctx.fillStyle=col.pants||'#1e3a6e';
+  ctx.fillRect(-8*s,(f===3?2:4)*s,6*s,(f===3?13:11)*s);
+  ctx.fillRect(2*s,(f===1?2:4)*s,6*s,(f===1?13:11)*s);
+  // Body
+  ctx.fillStyle=col.shirt||'#2962a8';
+  ctx.fillRect(-11*s,-10*s,22*s,16*s);
+  ctx.fillStyle='rgba(0,0,0,0.15)';
+  ctx.fillRect(-11*s,-10*s,5*s,16*s);
+  // Belt
+  ctx.fillStyle=col.belt||'#5a3010';
+  ctx.fillRect(-11*s,4*s,22*s,4*s);
+  // Arms
+  ctx.fillStyle=col.shirt||'#2962a8';
+  const aw=(f===1||f===3)?3:0;
+  ctx.fillRect(-17*s,(-9-aw)*s,6*s,13*s);
+  ctx.fillRect(11*s,(-9+aw)*s,6*s,13*s);
+  // Hands
+  ctx.fillStyle=col.skin||'#f0c080';
+  ctx.beginPath();ctx.arc(-14*s,(4-aw)*s,4*s,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(14*s,(4+aw)*s,4*s,0,Math.PI*2);ctx.fill();
+  // Neck
+  ctx.fillStyle=col.skin||'#f0c080';
+  ctx.fillRect(-3*s,-14*s,6*s,6*s);
+  // Head
+  ctx.fillStyle=col.skin||'#f0c080';
+  ctx.beginPath();ctx.arc(0,-21*s,11*s,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,0.1)';
+  ctx.beginPath();ctx.arc(4*s,-19*s,7*s,0,Math.PI*2);ctx.fill();
+  // Hair
+  ctx.fillStyle=col.hair||'#5a3520';
+  ctx.beginPath();ctx.arc(0,-23*s,11*s,Math.PI,0);ctx.fill();
+  ctx.fillRect(-11*s,-26*s,22*s,6*s);
+  // Eyes
+  ctx.fillStyle='#fff';
+  ctx.fillRect(-7*s,-23*s,5*s,3.5*s);ctx.fillRect(2*s,-23*s,5*s,3.5*s);
+  ctx.fillStyle=col.eyes||'#222';
+  ctx.fillRect(-6*s,-23*s,2.5*s,3.5*s);ctx.fillRect(3*s,-23*s,2.5*s,3.5*s);
+  // Mouth
+  ctx.strokeStyle=col.mouth||'#a05030';
+  ctx.lineWidth=1.5*s;ctx.lineCap='round';
+  ctx.beginPath();ctx.arc(0,-17*s,4*s,0.2,Math.PI-0.2);ctx.stroke();
+  // Weapon
+  if(weapon==='sword'){
+    ctx.save();ctx.translate(14*s,-3*s);ctx.rotate(-0.45);
+    ctx.fillStyle='#ccd4dc';ctx.fillRect(-2.5*s,-20*s,5*s,20*s);
+    ctx.fillStyle='#aab0b8';
+    ctx.beginPath();ctx.moveTo(-2.5*s,-20*s);ctx.lineTo(0,-27*s);ctx.lineTo(2.5*s,-20*s);ctx.fill();
+    ctx.fillStyle='#c8a830';ctx.fillRect(-7*s,-5*s,14*s,3.5*s);
+    ctx.fillStyle='#5a3010';ctx.fillRect(-2.5*s,-1.5*s,5*s,9*s);
+    ctx.restore();
+  } else if(weapon==='spear'){
+    ctx.save();ctx.translate(14*s,-5*s);ctx.rotate(-0.3);
+    ctx.fillStyle='#8B6914';ctx.fillRect(-2*s,-30*s,4*s,34*s);
+    ctx.fillStyle='#b8c0cc';
+    ctx.beginPath();ctx.moveTo(-5*s,-30*s);ctx.lineTo(0,-44*s);ctx.lineTo(5*s,-30*s);ctx.fill();
+    ctx.restore();
+  } else if(weapon==='staff'){
+    ctx.save();ctx.translate(14*s,-5*s);ctx.rotate(-0.2);
+    ctx.fillStyle='#7a5c3a';ctx.fillRect(-2.5*s,-32*s,5*s,36*s);
+    ctx.shadowBlur=12;ctx.shadowColor='#cc88ff';
+    ctx.fillStyle='#9b59b6';
+    ctx.beginPath();ctx.arc(0,-34*s,6*s,0,Math.PI*2);ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawHelmet(sx,sy,s){
+  ctx.save();ctx.translate(sx,sy);
+  ctx.fillStyle='#9B1010';ctx.fillRect(-13*s,-34*s,26*s,14*s);
+  ctx.fillStyle='#888';ctx.fillRect(-12*s,-35*s,24*s,4*s);
+  ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(-3*s,-31*s,6*s,18*s);
+  ctx.restore();
+}
+
+function drawCrown(sx,sy,s,color){
+  ctx.save();ctx.translate(sx,sy);
+  ctx.fillStyle=color||'#ffd700';
+  ctx.beginPath();
+  ctx.moveTo(-13*s,-36*s);ctx.lineTo(-13*s,-28*s);
+  ctx.lineTo(-8*s,-33*s);ctx.lineTo(0,-28*s);
+  ctx.lineTo(8*s,-33*s);ctx.lineTo(13*s,-28*s);
+  ctx.lineTo(13*s,-36*s);ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW WORLD
+// ============================================================
+function drawWorld(){
+  // Base world background
+  ctx.fillStyle='#3a6a30';ctx.fillRect(0,0,CW,GAME_H);
+
+  // Draw zones
+  for(const z of ZONES){
+    const zx=W(z.x),zy=G(z.y),zw=z.w,zh=z.h;
+    if(zx>CW||zx+zw<0||zy>GAME_H||zy+zh<0) continue;
+    ctx.fillStyle=z.ground;ctx.fillRect(zx,zy,zw,zh);
+    // Zone border glow
+    ctx.strokeStyle=z.border;ctx.lineWidth=3;ctx.setLineDash([8,4]);
+    ctx.strokeRect(zx,zy,zw,zh);ctx.setLineDash([]);
+    // Zone texture patches
+    ctx.fillStyle=z.accent;
+    for(let px=z.x;px<z.x+z.w;px+=60){
+      for(let py=z.y;py<z.y+z.h;py+=60){
+        const h=((px*1371+py*2311)%19);
+        if(h<5){
+          const sx=W(px+(h*7)%30),sy=G(py+(h*11)%30);
+          if(sx>-30&&sx<CW+30&&sy>-30&&sy<GAME_H+30) ctx.fillRect(sx,sy,18,14);
+        }
+      }
+    }
+  }
+
+  // Paths
+  for(const p of PATHS){
+    const px=W(p.x),py=G(p.y);
+    if(px>CW||px+p.w<0||py>GAME_H||py+p.h<0) continue;
+    ctx.fillStyle=p.color;ctx.fillRect(px,py,p.w,p.h);
+  }
+
+  // Obstacles (trees/rocks/buildings)
+  for(const o of OBSTACLES){
+    if(o.type==='building'||o.type==='shop'){
+      const bx=W(o.x),by=G(o.y);
+      if(bx>CW+10||bx+o.bw<-10||by>GAME_H+10||by+o.bh<-10) continue;
+      drawBuilding(bx,by,o.bw,o.bh,o.type);
+    } else if(o.type==='tree'){
+      drawTree(W(o.x),G(o.y),o.r,false);
+    } else if(o.type==='rock'){
+      drawRock(W(o.x),G(o.y),o.r);
+    } else if(o.type==='pillar'){
+      drawPillar(W(o.x),G(o.y),o.r);
+    } else if(o.type==='wall'){
+      drawWallBlock(W(o.x),G(o.y),o.r);
+    }
+  }
+
+  // Enemies
+  for(const e of enemies){
+    if(!e.alive){
+      if(!e.boss){
+        const gx=W(e.hx),gy=G(e.hy);
+        if(gx<-40||gx>CW+40||gy<-40||gy>GAME_H+40) continue;
+        const secs=Math.ceil(e.respawn);
+        ctx.globalAlpha=0.4;
+        ctx.fillStyle='#aaa';ctx.font='20px Segoe UI';ctx.textAlign='center';
+        ctx.fillText('👻',gx,gy+4);
+        ctx.globalAlpha=1;
+        ctx.fillStyle='#888';ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+        ctx.fillText(`${secs}s`,gx,gy+18);
+      }
+      continue;
+    }
+    const sx=W(e.x),sy=G(e.y);
+    if(sx<-80||sx>CW+80||sy<-80||sy>GAME_H+80) continue;
+    // Void Emperor world glow
+    if(e.voidBoss){
+      const vt=Date.now()*0.002;
+      ctx.save();
+      ctx.globalAlpha=0.2+Math.sin(vt)*0.1;
+      ctx.fillStyle='#8800ff';
+      ctx.beginPath();ctx.arc(sx,sy,40,0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=0.4+Math.sin(vt*1.5)*0.15;
+      ctx.strokeStyle='#00ffff';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(sx,sy,50+Math.sin(vt*2)*8,0,Math.PI*2);ctx.stroke();
+      ctx.globalAlpha=1;ctx.restore();
+    }
+    // HP bar
+    const bw=e.boss?60:44,bh=5,bx2=sx-bw/2,by2=sy-50;
+    ctx.fillStyle='#111';ctx.fillRect(bx2,by2,bw,bh);
+    const pct=e.hp/e.maxHp;
+    ctx.fillStyle=pct>.5?'#3fb950':pct>.25?'#f0c040':'#f85149';
+    ctx.fillRect(bx2,by2,bw*pct,bh);
+    ctx.fillStyle=e.boss?'#ffd700':'#fff';
+    ctx.font=`bold ${e.boss?11:10}px Segoe UI`;ctx.textAlign='center';
+    ctx.fillText(e.lbl,sx,by2-3);
+    if(e.boss){
+      ctx.fillStyle='#ff0';ctx.font='bold 10px Segoe UI';
+      ctx.fillText('BOSS',sx,by2-14);
+    }
+    // Aggro indicator
+    const pdx=player.x-e.x,pdy2=player.y-e.y;
+    if(pdx*pdx+pdy2*pdy2<90*90){
+      ctx.fillStyle='#ff0';ctx.font='bold 14px Segoe UI';
+      ctx.fillText('!',sx,by2-24);
+    }
+    // Draw enemy
+    const faceLeft=player.x<e.x;
+    ctx.save();ctx.translate(sx,0);
+    if(faceLeft) ctx.scale(-1,1);
+    const esc=e.boss?1.15:0.88;
+    drawHuman(0,sy,esc,e.col,e.wf,e.weapon);
+    if(e.etype==='vguard'||e.etype==='cknight') drawHelmet(0,sy,esc);
+    if(e.boss) drawCrown(0,sy,esc,e.etype==='darktsar'?'#cc00ff':e.etype==='voidemperor'?'#00ffff':'#ffd700');
+    ctx.restore();
+  }
+
+  // Home zone special decorations
+  if(homeZoneUnlocked) drawHomeZone();
+
+  // Zone ambience overlay
+  drawAmbience();
+  // Breakables, relics, and NPCs
+  drawBreakables();
+  drawRelics();
+  drawVillagers();
+  // Player
+  const px=W(player.x),py=G(player.y);
+  // Player glow
+  ctx.save();
+  ctx.shadowBlur=18;ctx.shadowColor='#4488ff';
+  ctx.save();ctx.translate(px,0);
+  if(player.facing===-1) ctx.scale(-1,1);
+  drawHuman(0,py,1,
+    {skin:'#f0c080',hair:'#5a3520',shirt:'#1a6abf',pants:'#1a4080',belt:'#8B4513',boots:'#3a2010',eyes:'#1a3a6e',mouth:'#8B4513'},
+    player.wf,'sword');
+  ctx.restore();ctx.restore();
+  ctx.fillStyle='#fff';ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('YOU',px,py-52);
+}
+
+function drawTree(sx,sy,r,dark){
+  if(sx<-r-10||sx>CW+r+10||sy<-r-10||sy>GAME_H+r+10) return;
+  ctx.fillStyle='rgba(0,0,0,0.18)';
+  ctx.beginPath();ctx.ellipse(sx+4,sy+r*.7,r*.8,r*.28,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=dark?'#2a1a08':'#5a3018';ctx.fillRect(sx-5,sy-4,10,r*.7+6);
+  ctx.fillStyle=dark?'#0a2a0a':'#1a5a1a';
+  ctx.beginPath();ctx.arc(sx,sy-6,r,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=dark?'#0d380d':'#268026';
+  ctx.beginPath();ctx.arc(sx-r*.2,sy-r*.3-6,r*.65,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=dark?'#155015':'#38a038';
+  ctx.beginPath();ctx.arc(sx-r*.25,sy-r*.42-6,r*.35,0,Math.PI*2);ctx.fill();
+}
+
+function drawRock(sx,sy,r){
+  if(sx<-r-10||sx>CW+r+10||sy<-r-10||sy>GAME_H+r+10) return;
+  ctx.fillStyle='rgba(0,0,0,0.2)';
+  ctx.beginPath();ctx.ellipse(sx+3,sy+r*.5,r*.9,r*.3,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#707070';
+  ctx.beginPath();ctx.arc(sx,sy,r,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#888';
+  ctx.beginPath();ctx.arc(sx-r*.3,sy-r*.3,r*.5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.1)';
+  ctx.beginPath();ctx.arc(sx-r*.4,sy-r*.4,r*.3,0,Math.PI*2);ctx.fill();
+}
+
+function drawPillar(sx,sy,r){
+  if(sx<-r-10||sx>CW+r+10||sy<-r-10||sy>GAME_H+r+10) return;
+  ctx.fillStyle='rgba(0,0,0,0.2)';ctx.fillRect(sx-r*.5+3,sy-r+3,r,r*2+4);
+  ctx.fillStyle='#b0a080';ctx.fillRect(sx-r*.5,sy-r,r,r*2);
+  ctx.fillStyle='#d0c0a0';ctx.fillRect(sx-r*.5,sy-r,r*.4,r*2);
+  ctx.fillStyle='#888070';ctx.fillRect(sx-r*.5,sy-r,r,4);
+  ctx.fillRect(sx-r*.5,sy+r-4,r,4);
+}
+
+function drawWallBlock(sx,sy,r){
+  if(sx<-r-10||sx>CW+r+10||sy<-r-10||sy>GAME_H+r+10) return;
+  ctx.fillStyle='rgba(0,0,0,0.3)';ctx.fillRect(sx-r+3,sy-r*.5+3,r*2,r+4);
+  ctx.fillStyle='#1a1a2a';ctx.fillRect(sx-r,sy-r*.5,r*2,r);
+  ctx.fillStyle='#2a2a3a';ctx.fillRect(sx-r,sy-r*.5,r*2,r*.4);
+  // Battlements
+  for(let i=0;i<3;i++){
+    ctx.fillStyle='#1a1a2a';
+    ctx.fillRect(sx-r+i*(r*.7),sy-r*.5-6,r*.4,6);
+  }
+}
+
+function drawHomeZone(){
+  // Cozy house at world x:1200,y:1520
+  const hx=W(1200),hy=G(1520);
+  if(hx>-120&&hx<CW+120&&hy>-120&&hy<GAME_H+120){
+    // Shadow
+    ctx.fillStyle='rgba(0,0,0,0.2)';ctx.fillRect(hx+8,hy+8,100,80);
+    // Walls
+    ctx.fillStyle='#e8d0a0';ctx.fillRect(hx,hy,100,80);
+    // Roof
+    ctx.fillStyle='#c84830';
+    ctx.beginPath();ctx.moveTo(hx-10,hy);ctx.lineTo(hx+50,hy-50);ctx.lineTo(hx+110,hy);ctx.fill();
+    // Door
+    ctx.fillStyle='#6a4020';ctx.fillRect(hx+40,hy+45,20,35);
+    ctx.fillStyle='#ffd700';ctx.beginPath();ctx.arc(hx+57,hy+63,3,0,Math.PI*2);ctx.fill();
+    // Windows
+    ctx.fillStyle='#aaddf0';ctx.fillRect(hx+12,hy+20,22,22);
+    ctx.fillRect(hx+66,hy+20,22,22);
+    ctx.strokeStyle='#8a6020';ctx.lineWidth=2;
+    ctx.strokeRect(hx+12,hy+20,22,22);ctx.strokeRect(hx+66,hy+20,22,22);
+    // Window cross
+    ctx.beginPath();ctx.moveTo(hx+23,hy+20);ctx.lineTo(hx+23,hy+42);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(hx+12,hy+31);ctx.lineTo(hx+34,hy+31);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(hx+77,hy+20);ctx.lineTo(hx+77,hy+42);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(hx+66,hy+31);ctx.lineTo(hx+88,hy+31);ctx.stroke();
+    // Chimney smoke
+    const t=Date.now()*0.001;
+    for(let i=0;i<3;i++){
+      const sy2=hy-50-i*14-(Math.sin(t+i)*4);
+      ctx.globalAlpha=0.3-i*0.08;
+      ctx.fillStyle='#cccccc';
+      ctx.beginPath();ctx.arc(hx+70,sy2,6+i*2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+    // Flowers along path
+    const flowerCols=['#ff6688','#ffaa44','#ff44aa','#ffff44','#44ffaa'];
+    for(let i=0;i<8;i++){
+      const fx=hx-30+i*22,fy=hy+78+Math.sin(i*2.1)*5;
+      ctx.fillStyle='#3a8a3a';ctx.fillRect(fx,fy,3,10);
+      ctx.fillStyle=flowerCols[i%flowerCols.length];
+      ctx.beginPath();ctx.arc(fx+1.5,fy,4,0,Math.PI*2);ctx.fill();
+    }
+    // Fence
+    ctx.strokeStyle='#a08050';ctx.lineWidth=2;
+    for(let i=0;i<6;i++){
+      const fx2=hx-20+i*26,fy2=hy+74;
+      ctx.beginPath();ctx.moveTo(fx2,fy2);ctx.lineTo(fx2,fy2+18);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(fx2,fy2+4);ctx.lineTo(fx2+5,fy2);ctx.lineTo(fx2+5,fy2+4);ctx.stroke();
+    }
+    ctx.beginPath();ctx.moveTo(hx-20,hy+80);ctx.lineTo(hx+135,hy+80);ctx.stroke();
+    // "Home" label
+    ctx.fillStyle='#ffd700';ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('🏠 Your Home',hx+50,hy-58);
+  }
+}
+
+function drawBuilding(bx,by,bw,bh,type){
+  const wc=type==='shop'?'#4a6a8a':'#7a6248';
+  ctx.fillStyle='rgba(0,0,0,0.22)';ctx.fillRect(bx+7,by+7,bw,bh);
+  ctx.fillStyle=wc;ctx.fillRect(bx,by,bw,bh);
+  ctx.fillStyle='rgba(0,0,0,0.12)';ctx.fillRect(bx,by,7,bh);
+  ctx.fillStyle='rgba(255,255,255,0.07)';ctx.fillRect(bx+7,by,bw-7,7);
+  // Roof
+  ctx.fillStyle=type==='shop'?'#7a3a0a':'#5a2008';
+  ctx.beginPath();ctx.moveTo(bx-10,by);
+  ctx.lineTo(bx+bw/2,by-(type==='shop'?45:35));
+  ctx.lineTo(bx+bw+10,by);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,0.35)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(bx-10,by);
+  ctx.lineTo(bx+bw/2,by-(type==='shop'?45:35));
+  ctx.lineTo(bx+bw+10,by);ctx.stroke();
+  // Windows
+  if(bw>=70){
+    ctx.fillStyle='#9ab8d8';
+    ctx.fillRect(bx+10,by+14,16,14);ctx.fillRect(bx+bw-26,by+14,16,14);
+    ctx.strokeStyle='#4a3018';ctx.lineWidth=2;
+    ctx.strokeRect(bx+10,by+14,16,14);ctx.strokeRect(bx+bw-26,by+14,16,14);
+  }
+  // Door
+  ctx.fillStyle='#4a2810';ctx.fillRect(bx+bw/2-10,by+bh-28,20,28);
+  ctx.fillStyle='#2a1005';
+  ctx.beginPath();ctx.arc(bx+bw/2,by+bh-28,10,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#c8a830';
+  ctx.beginPath();ctx.arc(bx+bw/2+6,by+bh-14,2.5,0,Math.PI*2);ctx.fill();
+  // Shop sign
+  if(type==='shop'){
+    const scx=bx+bw/2;
+    ctx.fillStyle='#7a5810';ctx.fillRect(scx-30,by-18,60,18);
+    ctx.strokeStyle='#4a3008';ctx.lineWidth=2;ctx.strokeRect(scx-30,by-18,60,18);
+    ctx.fillStyle='#fff8dc';ctx.font='bold 13px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('SHOP',scx,by-4);
+    // Enter prompt if near
+    const wx=scx+camera.x,wy=by+bh-10+camera.y;
+    const pdx=player.x-wx,pdy=player.y-wy;
+    if(pdx*pdx+pdy*pdy<3000){
+      ctx.fillStyle='#ffd700';ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+      ctx.fillText('[Enter]',scx,by+bh+14);
+    }
+  }
+}
+
+// ============================================================
+// DRAW BATTLE
+// ============================================================
+function drawBattle(){
+  const b=battle;if(!b) return;
+
+  // Background
+  const bg=ctx.createLinearGradient(0,0,0,GAME_H);
+  bg.addColorStop(0,'#18183a');bg.addColorStop(1,'#06060f');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,GAME_H);
+  // Ground
+  ctx.fillStyle='#1e2a1e';ctx.fillRect(0,GAME_H-80,CW,80);
+  ctx.fillStyle='#151e15';ctx.fillRect(0,GAME_H-84,CW,4);
+
+  // Battle banner
+  const isPhase3=b.enemy.finalBoss&&b.tsar&&b.tsar.phase===3;
+  const isVoidPhase2=b.enemy.voidBoss&&b.enemy.hp/b.enemy.maxHp<0.5;
+  const isVoidPhase3=b.enemy.voidBoss&&b.enemy.hp/b.enemy.maxHp<0.25;
+  const bannerColor=isVoidPhase3?'#000000':isVoidPhase2?'#050020':isPhase3?'#4a0010':'#8B1010';
+  ctx.fillStyle=bannerColor;ctx.fillRect(0,0,CW,38);
+  ctx.fillStyle='rgba(0,0,0,0.3)';ctx.fillRect(0,34,CW,4);
+  ctx.fillStyle=b.enemy.voidBoss?'#00ffff':'#fff';
+  ctx.font='bold 17px Segoe UI';ctx.textAlign='center';
+  let bTitle=`⚔  BATTLE VS ${b.enemy.lbl.toUpperCase()}  ⚔`;
+  if(b.enemy.finalBoss&&b.tsar){
+    bTitle=`★ DARK TSAR — PHASE ${b.tsar.phase} ★`;
+  } else if(b.enemy.voidBoss){
+    const vph=isVoidPhase3?3:isVoidPhase2?2:1;
+    bTitle=`✦ THE VOID EMPEROR — PHASE ${vph} ✦`;
+  }
+  ctx.fillText(bTitle,CW/2,26);
+
+  const centerY=220;
+  const pShake=b.shakeT>0?Math.sin(b.shakeT*90)*7:0;
+
+  // Final boss aura (phase 2+)
+  if(b.enemy.finalBoss&&b.tsar&&b.tsar.phase>=2){
+    ctx.save();
+    const auraAlpha=0.15+Math.sin(Date.now()*0.003)*0.1;
+    ctx.globalAlpha=auraAlpha;
+    ctx.fillStyle=b.tsar.phase===3?'#ff0088':'#8800cc';
+    ctx.beginPath();ctx.arc(625,centerY,80,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;ctx.restore();
+  }
+  // Void Emperor aura — pulsing void rift
+  if(b.enemy.voidBoss){
+    const vt=Date.now()*0.002;
+    ctx.save();
+    for(let ring=0;ring<3;ring++){
+      const rad=70+ring*25+Math.sin(vt+ring*1.2)*12;
+      const alpha=0.1+Math.sin(vt*1.5+ring)*0.08;
+      ctx.globalAlpha=alpha;
+      ctx.strokeStyle=isVoidPhase3?'#00ffff':isVoidPhase2?'#ff00ff':'#8800ff';
+      ctx.lineWidth=2+ring;
+      ctx.beginPath();ctx.arc(625,centerY,rad,0,Math.PI*2);ctx.stroke();
+    }
+    if(isVoidPhase3){
+      // Phase 3: whole screen void crack effect
+      ctx.globalAlpha=0.06+Math.sin(vt*3)*0.04;
+      ctx.fillStyle='#000000';ctx.fillRect(0,0,CW,GAME_H);
+    }
+    ctx.globalAlpha=1;ctx.restore();
+  }
+
+  // Player (left)
+  ctx.save();ctx.translate(pShake,0);
+  drawHuman(185,centerY,2.3,
+    {skin:'#f0c080',hair:'#5a3520',shirt:'#1a6abf',pants:'#1a4080',belt:'#8B4513',boots:'#3a2010',eyes:'#1a3a6e',mouth:'#8B4513'},
+    0,'sword');
+  ctx.restore();
+
+  // Enemy (right, mirrored)
+  const eFlash=b.flashT>0;
+  if(eFlash){ctx.save();ctx.globalAlpha=0.4;}
+  ctx.save();ctx.translate(625,0);ctx.scale(-1,1);
+  const esc2=b.enemy.boss?2.5:2.2;
+  drawHuman(0,centerY,esc2,b.enemy.col,0,b.enemy.weapon);
+  ctx.restore();
+  if(eFlash){ctx.restore();}
+  if(b.enemy.etype==='vguard'||b.enemy.etype==='cknight'){
+    ctx.save();ctx.translate(625,0);ctx.scale(-1,1);
+    drawHelmet(0,centerY,esc2);ctx.restore();
+  }
+  if(b.enemy.boss){
+    ctx.save();ctx.translate(625,0);ctx.scale(-1,1);
+    drawCrown(0,centerY,esc2,b.enemy.etype==='darktsar'?'#cc00ff':b.enemy.etype==='voidemperor'?'#00ffff':'#ffd700');
+    ctx.restore();
+  }
+
+  // HP bars
+  drawHPBar(25,270,200,22,player.hp,player.maxHp,'#3fb950','YOU');
+  drawHPBar(CW-225,270,200,22,b.enemy.hp,b.enemy.maxHp,'#f85149',b.enemy.lbl);
+
+  // Stand Wanderer dodge warning
+  if(b.enemy.standUser){
+    const pct=b.enemy.hp/b.enemy.maxHp;
+    const col=pct<=0.5?'#ff0044':'#4444ff';
+    ctx.fillStyle=col;ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(pct<=0.5?'STAND BARRAGE MODE':'STAND USER — 20% DODGE',CW-125,264);
+  }
+
+  // Mana bar
+  ctx.fillStyle='#1a1a3a';ctx.fillRect(25,296,200,8);
+  ctx.fillStyle='#4488ff';ctx.fillRect(25,296,200*(player.mana/player.maxMana),8);
+  ctx.fillStyle='#88aaff';ctx.font='bold 9px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`MP: ${player.mana}/${player.maxMana}`,125,303);
+
+  // Stand Rush indicator
+  if(playerStand.unlocked&&b.phase==='gesture'){
+    const ready=playerStand.cooldown<=0;
+    rRect(CW/2-80,GAME_H/2+125,160,22,6,
+      ready?'rgba(180,20,0,0.85)':'rgba(30,30,50,0.8)',
+      ready?'#ff4400':'#444',2);
+    ctx.fillStyle=ready?'#ffaa00':'#555';ctx.font=`bold 11px Segoe UI`;ctx.textAlign='center';
+    ctx.fillText(ready?'[SPACE] STAND RUSH!':'Stand Rush cooling...',CW/2,GAME_H/2+140);
+  }
+
+  // Blood particles
+  for(const p of bloodParticles){
+    ctx.globalAlpha=p.alpha;
+    ctx.fillStyle=`rgb(${180+Math.floor(Math.random()*30)},${Math.floor(Math.random()*20)},${Math.floor(Math.random()*20)})`;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+    // Blood trail smear
+    if(p.r>3){
+      ctx.fillStyle=`rgba(140,0,0,${p.alpha*0.4})`;
+      ctx.beginPath();ctx.ellipse(p.x-p.vx*0.015,p.y,p.r*0.5,p.r*1.4,Math.atan2(p.vy,p.vx),0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.globalAlpha=1;
+
+  // Red vignette when low HP
+  if(player.hp/player.maxHp<0.3){
+    const vigor=1-(player.hp/player.maxHp)/0.3;
+    const pulse=vigor*(0.25+Math.sin(Date.now()*0.005)*0.1);
+    const vig=ctx.createRadialGradient(CW/2,GAME_H/2,80,CW/2,GAME_H/2,CW*0.7);
+    vig.addColorStop(0,'rgba(0,0,0,0)');vig.addColorStop(1,`rgba(180,0,0,${pulse})`);
+    ctx.fillStyle=vig;ctx.fillRect(0,0,CW,GAME_H);
+  }
+
+  // Combo display
+  if((player.combo||0)>1){
+    const comboAlpha=Math.min(1,0.5+player.combo*0.1);
+    ctx.globalAlpha=comboAlpha;
+    ctx.fillStyle='#ffd700';ctx.font='bold 28px Segoe UI';ctx.textAlign='center';
+    ctx.shadowBlur=20;ctx.shadowColor='#ffa500';
+    ctx.fillText(`x${player.combo} COMBO!`,CW/2,GAME_H-88);
+    ctx.shadowBlur=0;ctx.globalAlpha=1;
+  }
+
+  // YOUR TURN message
+  if(b.yourTurnT>0&&b.phase==='gesture'){
+    const alpha=Math.min(1,b.yourTurnT);
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle='#ffd700';ctx.font='bold 22px Segoe UI';ctx.textAlign='center';
+    ctx.shadowBlur=14;ctx.shadowColor='#ffa500';
+    ctx.fillText('YOUR TURN!',CW/2,GAME_H/2-20);
+    ctx.shadowBlur=0;ctx.globalAlpha=1;
+  }
+
+  // Gesture phase (only reached after correct answer)
+  if(b.phase==='gesture'){
+    // "Correct! Draw your spell!" header
+    ctx.fillStyle='rgba(0,30,0,0.82)';ctx.fillRect(CW/2-240,56,480,40);
+    ctx.strokeStyle='#44cc44';ctx.lineWidth=2;ctx.strokeRect(CW/2-240,56,480,40);
+    ctx.fillStyle='#44ff88';ctx.font='bold 17px Segoe UI';ctx.textAlign='center';
+    ctx.shadowBlur=10;ctx.shadowColor='#00ff88';
+    const comboTxt=b.correctComboMul>1?` (x${b.correctComboMul.toFixed(1)} combo bonus!)`:'';
+    ctx.fillText(`✓ CORRECT! Draw your spell gesture${comboTxt}`,CW/2,82);
+    ctx.shadowBlur=0;
+
+    // Gesture zone circle
+    const t=b.gestureTimer/5;
+    ctx.save();
+    ctx.strokeStyle=`rgba(68,255,136,${0.4+Math.sin(Date.now()*0.004)*0.2})`;
+    ctx.lineWidth=3;ctx.setLineDash([8,4]);
+    ctx.beginPath();ctx.arc(CW/2,GAME_H/2+10,90,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);ctx.restore();
+
+    // Timer bar
+    ctx.fillStyle='#222';ctx.fillRect(CW/2-100,GAME_H/2+112,200,10);
+    ctx.fillStyle=t>0.5?'#44cc44':t>0.2?'#cccc44':'#cc4444';
+    ctx.fillRect(CW/2-100,GAME_H/2+112,200*Math.max(0,t),10);
+    ctx.fillStyle='#aaa';ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(`${b.gestureTimer.toFixed(1)}s`,CW/2,GAME_H/2+136);
+
+    // Spell reference panel (bottom-left, clear and readable)
+    const spellList=[
+      {key:'slash',    hint:'→ Right'},
+      {key:'bash',     hint:'← Left'},
+      {key:'smash',    hint:'↓ Down'},
+      {key:'mend',     hint:'↑ Up'},
+      {key:'fireball', hint:'○ CW'},
+      {key:'iceblast', hint:'○ CCW'},
+      {key:'lightning',hint:'Z Zigzag'},
+    ];
+    const panelX=8, panelY=312, rowH=22;
+    ctx.fillStyle='rgba(0,0,0,0.7)';
+    ctx.fillRect(panelX,panelY,154,spellList.length*rowH+8);
+    ctx.strokeStyle='#334'; ctx.lineWidth=1; ctx.strokeRect(panelX,panelY,154,spellList.length*rowH+8);
+    for(let i=0;i<spellList.length;i++){
+      const sp=spellList[i];
+      const spell=SPELLS[sp.key];
+      const locked=!unlockedSpells.has(sp.key);
+      const py=panelY+6+i*rowH;
+      ctx.font='bold 13px Segoe UI'; ctx.textAlign='left';
+      ctx.fillStyle=locked?'#444':'#ccc';
+      ctx.fillText(`${spell.icon} ${sp.hint}`,panelX+6,py+13);
+      ctx.font='11px Segoe UI';
+      ctx.fillStyle=locked?'#333':'#888';
+      ctx.fillText(locked?'🔒 '+spell.name:spell.name,panelX+70,py+13);
+    }
+
+    // Gesture trail
+    if(gesture.pts.length>1){
+      ctx.save();
+      ctx.strokeStyle='rgba(100,200,255,0.8)';
+      ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';
+      ctx.shadowBlur=10;ctx.shadowColor='#44aaff';
+      ctx.beginPath();
+      ctx.moveTo(gesture.pts[0].x,gesture.pts[0].y);
+      for(let i=1;i<gesture.pts.length;i++) ctx.lineTo(gesture.pts[i].x,gesture.pts[i].y);
+      ctx.stroke();ctx.restore();
+    }
+  }
+
+  // Spell anim
+  if(b.spellAnim.t>0){
+    const alpha=Math.min(1,b.spellAnim.t*2);
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle='#ffd700';ctx.font='bold 26px Segoe UI';ctx.textAlign='center';
+    ctx.shadowBlur=20;ctx.shadowColor='#ffaa00';
+    ctx.fillText(`${b.spellAnim.icon} ${b.spellAnim.name}!`,CW/2,GAME_H/2-60);
+    ctx.shadowBlur=0;ctx.globalAlpha=1;
+  }
+
+  // Word challenge (shown first — this is step 1 of the player's turn)
+  if(b.phase==='wordchallenge'&&b.question){
+    // Dark overlay
+    ctx.fillStyle='rgba(0,0,0,0.65)';ctx.fillRect(0,52,CW,GAME_H-52);
+
+    // Instruction header
+    ctx.fillStyle='#88aacc';ctx.font='12px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('Translate the word — get it right to choose your spell!',CW/2,70);
+
+    // Word box
+    rRect(CW/2-220,78,440,58,10,'rgba(10,10,30,0.95)','#4488cc',2);
+    ctx.fillStyle='#ffd700';ctx.font='bold 30px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(b.question.ru,CW/2,111);
+    ctx.fillStyle='#6688aa';ctx.font='italic 13px Segoe UI';
+    ctx.fillText(`(${b.question.roman})`,CW/2,128);
+
+    // Timer bar
+    const wt=b.wordTimer/(4+(player.vocabBonus||0));
+    ctx.fillStyle='#111';ctx.fillRect(CW/2-130,142,260,10);
+    ctx.fillStyle=wt>0.5?'#44cc44':wt>0.25?'#cccc44':'#cc4444';
+    ctx.fillRect(CW/2-130,142,260*Math.max(0,wt),10);
+    ctx.fillStyle='#888';ctx.font='10px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(`${b.wordTimer.toFixed(1)}s`,CW/2,165);
+
+    // Choices
+    for(let i=0;i<4;i++){
+      const cx=CW/2-210+(i%2)*215, cy=172+(Math.floor(i/2))*56;
+      const bg='rgba(18,28,48,0.92)',border='#4488cc';
+      rRect(cx,cy,205,48,8,bg,border,2);
+      ctx.fillStyle='#ffffff';ctx.font='bold 14px Segoe UI';ctx.textAlign='center';
+      ctx.fillText(`${i+1}.  ${b.choices[i]}`,cx+102,cy+28);
+    }
+  }
+
+  // Enemy turn warning
+  if(b.phase==='enemyturn'){
+    const progress=1-(b.waitT/0.8);
+    if(progress<0.5){
+      ctx.globalAlpha=progress*2;
+      ctx.fillStyle='rgba(60,0,0,0.4)';ctx.fillRect(0,0,CW,GAME_H);
+      ctx.fillStyle='#ff4444';ctx.font='bold 22px Segoe UI';ctx.textAlign='center';
+      ctx.fillText('ENEMY ATTACKS!',CW/2,GAME_H/2);
+      ctx.globalAlpha=1;
+    }
+  }
+
+  // End overlay
+  if(b.phase==='end'){
+    rRect(CW/2-220,GAME_H/2-60,440,125,14,
+      b.endResult?'rgba(10,40,14,0.95)':'rgba(40,10,10,0.95)',
+      b.endResult?'#3fb950':'#f85149',3);
+    ctx.fillStyle=b.endResult?'#44ff88':'#ff5555';
+    ctx.font='bold 26px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(b.endResult?'VICTORY!':'DEFEAT',CW/2,GAME_H/2-28);
+    ctx.fillStyle='#ccc';ctx.font='14px Segoe UI';
+    ctx.fillText(b.log[0]||'',CW/2,GAME_H/2+2);
+    ctx.fillStyle='#888';ctx.font='12px Segoe UI';
+    ctx.fillText(b.log[1]||'',CW/2,GAME_H/2+22);
+  }
+
+  // Log (top lines)
+  ctx.fillStyle='rgba(0,0,0,0.4)';ctx.fillRect(0,38,CW,16);
+  ctx.fillStyle='#ccc';ctx.font='10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(b.log.slice(0,2).join(' | '),CW/2,50);
+}
+
+// ============================================================
+// DRAW UI
+// ============================================================
+function drawUI(){
+  // UI bar background
+  ctx.fillStyle='#0a0a18';ctx.fillRect(0,GAME_H,CW,UI_H);
+  ctx.fillStyle='#1a1a3a';ctx.fillRect(0,GAME_H,CW,2);
+
+  // HP bar
+  drawHPBar(10,GAME_H+8,200,18,player.hp,player.maxHp,'#3fb950','HP');
+  // Mana bar
+  ctx.fillStyle='#111';ctx.fillRect(10,GAME_H+30,200,12);
+  ctx.fillStyle='#3366cc';ctx.fillRect(10,GAME_H+30,200*(player.mana/player.maxMana),12);
+  ctx.fillStyle='#88aaff';ctx.font='bold 9px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`MP ${player.mana}/${player.maxMana}`,110,GAME_H+41);
+
+  // XP bar
+  const xpNeeded=XP_TABLE[player.level-1]||9999;
+  ctx.fillStyle='#111';ctx.fillRect(10,GAME_H+46,200,8);
+  ctx.fillStyle='#aa8800';ctx.fillRect(10,GAME_H+46,200*(player.xp/xpNeeded),8);
+  ctx.fillStyle='#ffcc44';ctx.font='bold 9px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`LV${player.level} XP: ${player.xp}/${xpNeeded}`,110,GAME_H+54);
+
+  // ATK/DEF
+  ctx.fillStyle='#ff8844';ctx.font='bold 11px Segoe UI';ctx.textAlign='left';
+  ctx.fillText(`ATK ${player.atk}`,10,GAME_H+68);
+  ctx.fillStyle='#4488ff';
+  ctx.fillText(`DEF ${player.def}`,70,GAME_H+68);
+
+  // Coins
+  ctx.fillStyle='#ffd700';ctx.font='bold 12px Segoe UI';ctx.textAlign='left';
+  ctx.fillText(`⚙ ${coins}g`,130,GAME_H+68);
+
+  // Zone info
+  const z=getZone(player.x,player.y);
+  ctx.fillStyle='#aaa';ctx.font='11px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(z?z.name:'Crossroads',CW/2,GAME_H+16);
+
+  // Enemy counter
+  ctx.fillStyle='#888';ctx.font='10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`Enemies: ${enemiesDefeated}/${totalEnemies}`,CW/2,GAME_H+30);
+
+  // TAB hint
+  ctx.fillStyle='#555';ctx.font='10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('[TAB] Skills',CW/2,GAME_H+44);
+
+  // Daily streak
+  ctx.fillStyle='#ff8840';ctx.font='bold 11px Segoe UI';ctx.textAlign='right';
+  ctx.fillText(`🔥 ${dailyStreak}d`,CW-10,GAME_H+16);
+
+  // Stand status
+  if(playerStand.unlocked){
+    const ready=playerStand.cooldown<=0;
+    ctx.fillStyle=ready?'#ff4400':'#664422';ctx.font='bold 10px Segoe UI';ctx.textAlign='right';
+    ctx.fillText(ready?'★ STAND READY':`★ Stand (${playerStand.cooldown})`,CW-10,GAME_H+30);
+  } else {
+    const pct=Math.min(1,(playerStand.killsToward/15+playerStand.wordsToward/25)/2);
+    ctx.fillStyle='#443322';ctx.fillRect(CW-110,GAME_H+24,100,7);
+    ctx.fillStyle='#884400';ctx.fillRect(CW-110,GAME_H+24,100*pct,7);
+    ctx.fillStyle='#886644';ctx.font='9px Segoe UI';ctx.textAlign='right';
+    ctx.fillText('Stand awakening...',CW-10,GAME_H+42);
+  }
+
+  // Relics collected
+  ctx.fillStyle='#aa8800';ctx.font='9px Segoe UI';ctx.textAlign='right';
+  ctx.fillText(`Relics: ${relicsCollected.size}/${RELICS_DEF.length}`,CW-10,GAME_H+54);
+
+  // [E] hint when near interactable
+  ctx.fillStyle='#555';ctx.font='10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('[TAB] Skills  [E] Interact',CW/2,GAME_H+44);
+
+  // Minimap
+  drawMinimap();
+}
+
+function drawMinimap(){
+  const mx=CW-110,my=GAME_H+8,mw=100,mh=68;
+  const scaleX=mw/WORLD_W, scaleY=mh/WORLD_H;
+
+  ctx.fillStyle='#080810';ctx.fillRect(mx,my,mw,mh);
+  ctx.strokeStyle='#333';ctx.lineWidth=1;ctx.strokeRect(mx,my,mw,mh);
+
+  // Zones on minimap
+  const zoneColors={village:'#4a7a3a',forest:'#1a3a1a',mountain:'#504848',ruins:'#7a6050',castle:'#12122a',throne:'#080808'};
+  for(const z of ZONES){
+    ctx.fillStyle=zoneColors[z.id]||'#333';
+    ctx.fillRect(mx+z.x*scaleX,my+z.y*scaleY,z.w*scaleX,z.h*scaleY);
+  }
+
+  // Enemies on minimap
+  for(const e of enemies){
+    if(!e.alive) continue;
+    ctx.fillStyle=e.boss?'#ffdd00':'#ff4444';
+    ctx.fillRect(mx+e.x*scaleX-1.5,my+e.y*scaleY-1.5,3,3);
+  }
+
+  // Relics on minimap (golden dots)
+  for(const r of RELICS_DEF){
+    if(relicsCollected.has(r.id)) continue;
+    ctx.fillStyle='#ffd700';
+    ctx.fillRect(mx+r.x*scaleX-1,my+r.y*scaleY-1,2,2);
+  }
+  // NPCs on minimap (white dots)
+  for(const v of villagers){
+    ctx.fillStyle=v.love?'#ff88aa':'#fff';
+    ctx.fillRect(mx+v.x*scaleX-1,my+v.y*scaleY-1,2,2);
+  }
+  // Player on minimap
+  ctx.fillStyle='#44aaff';
+  ctx.beginPath();ctx.arc(mx+player.x*scaleX,my+player.y*scaleY,3,0,Math.PI*2);ctx.fill();
+}
+
+// ============================================================
+// DRAW INTRO
+// ============================================================
+function drawIntro(){
+  const bg=ctx.createLinearGradient(0,0,0,CH);
+  bg.addColorStop(0,'#0a0a20');bg.addColorStop(1,'#000008');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,CH);
+
+  // Stars
+  ctx.fillStyle='#fff';
+  for(let i=0;i<80;i++){
+    const sx=(i*1371)%CW, sy=(i*2311)%GAME_H;
+    const r=((i*3517)%3)*0.5+0.5;
+    const alpha=0.4+((i*4441)%10)*0.06;
+    ctx.globalAlpha=alpha;
+    ctx.beginPath();ctx.arc(sx,sy,r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  // Title glow
+  ctx.shadowBlur=40;ctx.shadowColor='#8844cc';
+  ctx.fillStyle='#cc88ff';ctx.font='bold 48px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Russian Quest',CW/2,120);
+  ctx.shadowBlur=0;
+
+  ctx.fillStyle='#ff8840';ctx.font='bold 22px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Shadows of the Tsar',CW/2,158);
+
+  // Decorative separator
+  ctx.strokeStyle='#4a1a8a';ctx.lineWidth=2;ctx.setLineDash([6,4]);
+  ctx.beginPath();ctx.moveTo(CW/2-200,175);ctx.lineTo(CW/2+200,175);ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Draw player character
+  drawHuman(CW/2,280,2.5,
+    {skin:'#f0c080',hair:'#5a3520',shirt:'#1a6abf',pants:'#1a4080',belt:'#8B4513',boots:'#3a2010',eyes:'#1a3a6e',mouth:'#8B4513'},
+    Math.floor(Date.now()/200)%4,'sword');
+
+  // Info
+  ctx.fillStyle='#aaa';ctx.font='14px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Learn Russian vocabulary by fighting enemies!',CW/2,336);
+  ctx.fillText('Draw gestures to cast spells — answer correctly for full power',CW/2,358);
+
+  // Daily streak
+  ctx.fillStyle='#ff8840';ctx.font='bold 16px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`🔥 Daily Streak: ${dailyStreak} day${dailyStreak!==1?'s':''}`,CW/2,384);
+  if(dailyStreak>1){
+    ctx.fillStyle='#ffd700';ctx.font='12px Segoe UI';
+    ctx.fillText('+XP bonus for consecutive days!',CW/2,402);
+  }
+
+  // Save file indicator
+  const hasSave=!!localStorage.getItem('rq_save');
+  if(hasSave){
+    rRect(CW/2-130,415,260,40,8,'rgba(0,40,0,0.85)','#44aa44',2);
+    ctx.fillStyle='#44ff88';ctx.font='bold 14px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('💾 Save file found — C to continue',CW/2,440);
+    ctx.fillStyle='#888';ctx.font='12px Segoe UI';
+    ctx.fillText('Any other key = New Game',CW/2,462);
+  } else {
+    const pulse=0.7+Math.sin(Date.now()*0.003)*0.3;
+    ctx.globalAlpha=pulse;
+    ctx.fillStyle='#ffd700';ctx.font='bold 18px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('Press any key or click to start',CW/2,440);
+    ctx.globalAlpha=1;
+  }
+
+  // Controls hint
+  ctx.fillStyle='#444';ctx.font='11px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('WASD/Arrows: Move  |  Draw mouse gestures in battle  |  1-4: Answer  |  TAB: Skills',CW/2,490);
+  ctx.fillText('ESC: Pause & Save  |  C: Continue save',CW/2,504);
+}
+
+// ============================================================
+// DRAW SHOP
+// ============================================================
+function drawShop(){
+  const bg=ctx.createLinearGradient(0,0,0,GAME_H);
+  bg.addColorStop(0,'#1a1008');bg.addColorStop(1,'#0a0804');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,GAME_H);
+
+  // Shop header
+  rRect(0,0,CW,50,0,'#3a2008','#7a5020',2);
+  ctx.fillStyle='#ffd700';ctx.font='bold 22px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`⚜ ${shopState.zone.charAt(0).toUpperCase()+shopState.zone.slice(1)} Shop ⚜`,CW/2,34);
+
+  // Gold display
+  ctx.fillStyle='#ffd700';ctx.font='bold 14px Segoe UI';ctx.textAlign='left';
+  ctx.fillText(`Gold: ${coins}`,20,34);
+
+  // Close button
+  rRect(700,10,80,32,6,'#5a1010','#aa2020',2);
+  ctx.fillStyle='#ff8888';ctx.font='bold 13px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('ESC / Close',740,30);
+
+  const items=shopState.items;
+  for(let i=0;i<items.length;i++){
+    const item=items[i];
+    const by=70+i*62;
+    const canAfford=coins>=item.cost;
+    const bg2=canAfford?'rgba(20,30,10,0.9)':'rgba(30,10,10,0.7)';
+    const border=canAfford?'#4a7a2a':'#7a2a2a';
+    rRect(80,by,640,54,8,bg2,border,2);
+
+    // Item icon color
+    const iconColors={hpot:'#ff5555',mpot:'#4488ff',atk:'#ff8844',def:'#4488cc',maxhp:'#ff55aa',maxmana:'#6666ff'};
+    const ic=iconColors[item.id]||'#aaa';
+    ctx.fillStyle=ic;ctx.font='bold 22px Segoe UI';ctx.textAlign='left';
+    const icons={hpot:'❤',mpot:'💧',atk:'⚔',def:'🛡',maxhp:'💖',maxmana:'✨'};
+    ctx.fillText(icons[item.id]||'●',100,by+34);
+
+    ctx.fillStyle=canAfford?'#fff':'#888';
+    ctx.font='bold 15px Segoe UI';ctx.textAlign='left';
+    ctx.fillText(item.name,140,by+22);
+    ctx.fillStyle='#aaa';ctx.font='12px Segoe UI';
+    ctx.fillText(item.desc,140,by+40);
+    const isSpell=item.id.startsWith('spell_');
+    const owned=isSpell&&unlockedSpells.has(item.id.slice(6));
+    if(owned){
+      ctx.fillStyle='#44ff88';ctx.font='bold 13px Segoe UI';ctx.textAlign='right';
+      ctx.fillText('✓ OWNED',700,by+34);
+    } else {
+      ctx.fillStyle=canAfford?'#ffd700':'#555';
+      ctx.font='bold 14px Segoe UI';ctx.textAlign='right';
+      ctx.fillText(`${item.cost}g`,700,by+34);
+    }
+  }
+
+  // Message
+  if(shopState.msgT>0){
+    const alpha=Math.min(1,shopState.msgT);
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle='#44ff88';ctx.font='bold 16px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(shopState.msg,CW/2,GAME_H-30);
+    ctx.globalAlpha=1;
+  }
+  shopState.msgT=Math.max(0,shopState.msgT-0.016);
+  drawUI();
+}
+
+// ============================================================
+// DRAW SKILLS
+// ============================================================
+function drawSkills(){
+  ctx.fillStyle='rgba(0,0,0,0.92)';ctx.fillRect(0,0,CW,CH);
+
+  ctx.fillStyle='#ffd700';ctx.font='bold 24px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('⚙ SKILL TREE',CW/2,40);
+  ctx.fillStyle='#888';ctx.font='12px Segoe UI';
+  ctx.fillText(`Skill Points: ${skillPoints}  (TAB to close)`,CW/2,62);
+
+  const paths=[
+    {name:'Warrior Path',color:'#ff6644',x:30,skills:SKILL_DEFS.warrior},
+    {name:'Mage Path',color:'#8844ff',x:290,skills:SKILL_DEFS.mage},
+    {name:'Scholar Path',color:'#44ff88',x:550,skills:SKILL_DEFS.scholar}
+  ];
+
+  for(const path of paths){
+    ctx.fillStyle=path.color;ctx.font='bold 14px Segoe UI';ctx.textAlign='left';
+    ctx.fillText(path.name,path.x,90);
+    for(let i=0;i<path.skills.length;i++){
+      const sk=path.skills[i];
+      const by=108+i*68;
+      const bought=skillsBought.has(sk.id);
+      const canBuy=!bought&&skillPoints>=sk.cost;
+      const bg=bought?'rgba(10,30,10,0.9)':canBuy?'rgba(10,10,30,0.9)':'rgba(20,10,10,0.7)';
+      const border=bought?'#44aa44':canBuy?'#4488cc':'#444';
+      rRect(path.x,by,220,60,8,bg,border,2);
+      ctx.fillStyle=bought?'#44ff88':canBuy?'#fff':'#666';
+      ctx.font='bold 12px Segoe UI';ctx.textAlign='left';
+      ctx.fillText(sk.name,path.x+8,by+18);
+      ctx.fillStyle='#999';ctx.font='10px Segoe UI';
+      ctx.fillText(sk.desc,path.x+8,by+34);
+      ctx.fillStyle=bought?'#44ff88':'#ffd700';ctx.font='bold 11px Segoe UI';
+      ctx.fillText(bought?'BOUGHT':`Cost: ${sk.cost} SP`,path.x+8,by+52);
+
+      // Click detection
+      const bmx=lastMouseX||0,bmy=lastMouseY||0;
+      if(!bought&&canBuy&&bmx>=path.x&&bmx<=path.x+220&&bmy>=by&&bmy<=by+60){
+        ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(path.x,by,220,60);
+      }
+    }
+  }
+
+  // Instructions
+  ctx.fillStyle='#555';ctx.font='11px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Click a skill to purchase (earn skill points by leveling up)',CW/2,470);
+}
+
+let lastMouseX=0,lastMouseY=0;
+canvas.addEventListener('mousemove',e=>{
+  const r=canvas.getBoundingClientRect();
+  lastMouseX=e.clientX-r.left;lastMouseY=e.clientY-r.top;
+});
+canvas.addEventListener('click',e=>{
+  const r=canvas.getBoundingClientRect();
+  const mx=e.clientX-r.left,my=e.clientY-r.top;
+  if(gameState==='cutscene'){advanceCutscene();return;}
+  if(gameState==='dialogue'){advanceDialogue();return;}
+  if(gameState==='skills') skillClick(mx,my);
+  if(gameState==='intro'){
+    // If clicking the "continue" save box, load; otherwise new game
+    const hasSave=!!localStorage.getItem('rq_save');
+    if(hasSave&&mx>=CW/2-130&&mx<=CW/2+130&&my>=415&&my<=455){
+      const ok=loadGame();if(ok){gameState='overworld';return;}
+    }
+    startGame();
+  }
+});
+
+function skillClick(mx,my){
+  const paths=[
+    {x:30,skills:SKILL_DEFS.warrior},
+    {x:290,skills:SKILL_DEFS.mage},
+    {x:550,skills:SKILL_DEFS.scholar}
+  ];
+  for(const path of paths){
+    for(let i=0;i<path.skills.length;i++){
+      const sk=path.skills[i];
+      const by=108+i*68;
+      if(mx>=path.x&&mx<=path.x+220&&my>=by&&my<=by+60){
+        if(!skillsBought.has(sk.id)&&skillPoints>=sk.cost){
+          skillPoints-=sk.cost;
+          skillsBought.add(sk.id);
+          sk.apply(player);
+        }
+        return;
+      }
+    }
+  }
+}
+
+// ============================================================
+// DRAW LEVEL UP
+// ============================================================
+function drawLevelUp(){
+  ctx.fillStyle='rgba(0,0,0,0.88)';ctx.fillRect(0,0,CW,GAME_H);
+
+  ctx.shadowBlur=30;ctx.shadowColor='#ffd700';
+  ctx.fillStyle='#ffd700';ctx.font='bold 32px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`LEVEL UP! → ${player.level}`,CW/2,90);
+  ctx.shadowBlur=0;
+
+  ctx.fillStyle='#aaa';ctx.font='14px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Choose your upgrade (click or press 1-3):',CW/2,126);
+
+  if(levelUpState){
+    const choices=levelUpState.choices;
+    for(let i=0;i<choices.length;i++){
+      const bx=CW/2-380+i*260;
+      const by=GAME_H/2-80;
+      rRect(bx,by,240,160,12,'rgba(10,20,40,0.95)','#4488cc',2);
+      ctx.fillStyle='#ffd700';ctx.font='bold 18px Segoe UI';ctx.textAlign='center';
+      ctx.fillText(`${i+1}`,bx+120,by+30);
+      ctx.fillStyle='#fff';ctx.font='bold 14px Segoe UI';
+      ctx.fillText(choices[i].name,bx+120,by+65);
+      ctx.fillStyle='#88aaff';ctx.font='11px Segoe UI';
+      ctx.fillText('Permanent upgrade',bx+120,by+90);
+      // Glowing border on hover
+      if(lastMouseX>=bx&&lastMouseX<=bx+240&&lastMouseY>=by&&lastMouseY<=by+160){
+        ctx.shadowBlur=20;ctx.shadowColor='#4488ff';
+        ctx.strokeStyle='#88ccff';ctx.lineWidth=3;
+        ctx.strokeRect(bx,by,240,160);
+        ctx.shadowBlur=0;
+      }
+    }
+  }
+}
+
+// ============================================================
+// SAVE / LOAD
+// ============================================================
+function saveGame(){
+  try{
+    const data={
+      player:{...player},
+      coins,skillPoints,skills,
+      unlockedSpells:[...unlockedSpells],
+      wordsLearned:[...wordsLearned],
+      achievements:[...achievements],
+      enemiesDefeated,
+      killMastery:{...killMastery},
+      masteryUnlocked:{...masteryUnlocked},
+      wordMastery:{...wordMastery},
+      playerStand:{...playerStand},
+      natashaStage,
+      bossesDefeated:[...bossesDefeated],
+      relicsCollected:[...relicsCollected],
+      bossStoneRelics:[...bossStoneRelics],
+      natashaTaken,homeZoneUnlocked,natashaHomeGiftGiven,voidEmperorActive,
+      enemyStates:enemies.map(e=>({alive:e.alive,hp:e.hp,respawn:e.respawn}))
+    };
+    localStorage.setItem('rq_save',JSON.stringify(data));
+    return true;
+  }catch(e){return false;}
+}
+
+function loadGame(){
+  try{
+    const raw=localStorage.getItem('rq_save');
+    if(!raw) return false;
+    const d=JSON.parse(raw);
+    if(!d.player||!d.player.level) return false;
+    init(); // build fresh enemies first
+    Object.assign(player,d.player);
+    coins=d.coins||0;
+    skillPoints=d.skillPoints||0;
+    skills=d.skills||skills;
+    unlockedSpells=new Set(d.unlockedSpells||['slash']);
+    wordsLearned=new Set(d.wordsLearned||[]);
+    achievements=d.achievements||[];
+    enemiesDefeated=d.enemiesDefeated||0;
+    killMastery=d.killMastery||{};
+    masteryUnlocked=d.masteryUnlocked||{};
+    wordMastery=d.wordMastery||{};
+    if(d.playerStand) playerStand={...playerStand,...d.playerStand};
+    natashaStage=d.natashaStage||0;
+    bossesDefeated=new Set(d.bossesDefeated||[]);
+    relicsCollected=new Set(d.relicsCollected||[]);
+    bossStoneRelics=new Set(d.bossStoneRelics||[]);
+    natashaTaken=!!d.natashaTaken;
+    homeZoneUnlocked=!!d.homeZoneUnlocked;
+    natashaHomeGiftGiven=!!d.natashaHomeGiftGiven;
+    voidEmperorActive=!!d.voidEmperorActive;
+    // If void emperor was already triggered, restore Natasha position
+    if(homeZoneUnlocked){
+      const natv=villagers.find(v=>v.id==='natasha');
+      if(natv){natv.x=1230;natv.y=1550;}
+    }
+    // Apply boss stone bonuses on load
+    for(const sid of bossStoneRelics){
+      const entry=Object.values(BOSS_SOUL_STONES).find(s=>s.id===sid);
+      if(entry){
+        const bn=entry.bonus;
+        if(bn.maxHp){player.maxHp+=bn.maxHp;player.hp=Math.min(player.hp+bn.maxHp,player.maxHp);}
+        if(bn.atk) player.atk+=bn.atk;
+        if(bn.def) player.def+=bn.def;
+        if(bn.critChance) player.critChance=(player.critChance||0)+bn.critChance;
+        if(bn.spellPower) player.spellPower=(player.spellPower||1)+bn.spellPower;
+        if(bn.maxMana){player.maxMana+=bn.maxMana;player.mana=Math.min(player.mana+bn.maxMana,player.maxMana);}
+        if(bn.regen) player.stoneRegen=(player.stoneRegen||0)+bn.regen;
+        if(bn.standBonus) player.standBonus=(player.standBonus||0)+bn.standBonus;
+      }
+    }
+    // Void emperor: restore alive state if active but not defeated
+    if(voidEmperorActive&&!homeZoneUnlocked){
+      const ve=enemies.find(e=>e.voidBoss);
+      if(ve&&!ve.alive){ve.alive=true;ve.hp=ve.maxHp;}
+    }
+    // Apply relic bonuses on load
+    for(const id of relicsCollected){
+      const r=RELICS_DEF.find(x=>x.id===id);
+      if(r) applyRelicBonus(r,player);
+    }
+    if(d.enemyStates){
+      d.enemyStates.forEach((s,i)=>{
+        if(enemies[i]){
+          enemies[i].alive=s.alive;
+          enemies[i].hp=s.hp;
+          enemies[i].respawn=s.respawn||0;
+        }
+      });
+    }
+    updateCam();
+    return true;
+  }catch(e){return false;}
+}
+
+function deleteSave(){
+  localStorage.removeItem('rq_save');
+}
+
+// ============================================================
+// DRAW PAUSE
+// ============================================================
+let pauseButtons=[
+  {label:'Resume',action:'resume'},
+  {label:'Save Game',action:'save'},
+  {label:'Load Save',action:'load'},
+  {label:'Delete Save',action:'delete'},
+  {label:'Quit to Title',action:'quit'}
+];
+let pauseMsg='';
+let pauseMsgT=0;
+
+function drawPause(){
+  // Dim world behind
+  drawWorld();
+  ctx.fillStyle='rgba(0,0,0,0.65)';ctx.fillRect(0,0,CW,CH);
+
+  rRect(CW/2-200,52,400,520,14,'rgba(5,5,20,0.95)','#4444aa',2);
+
+  ctx.fillStyle='#cc88ff';ctx.font='bold 28px Segoe UI';ctx.textAlign='center';
+  ctx.shadowBlur=20;ctx.shadowColor='#8844cc';
+  ctx.fillText('PAUSED',CW/2,100);
+  ctx.shadowBlur=0;
+
+  // Stats summary
+  ctx.fillStyle='#aabbcc';ctx.font='12px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`Lv.${player.level}  HP ${player.hp}/${player.maxHp}  Mana ${player.mana}/${player.maxMana}`,CW/2,128);
+  ctx.fillText(`ATK ${player.atk}  DEF ${player.def}  Coins ${coins}  Kills ${enemiesDefeated}`,CW/2,145);
+  ctx.fillText(`Words: ${wordsLearned.size}  |  Spells known: ${spellsUsed.size}`,CW/2,162);
+
+  // Soul Stones section (always shown)
+  ctx.strokeStyle='rgba(200,100,255,0.4)';ctx.lineWidth=1;ctx.setLineDash([4,3]);
+  ctx.beginPath();ctx.moveTo(CW/2-172,170);ctx.lineTo(CW/2+172,170);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#cc88ff';ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('— SOUL STONES —',CW/2,181);
+  const stoneX=CW/2-138;
+  BOSS_STONE_ORDER.forEach((k,i)=>{
+    const s=BOSS_SOUL_STONES[k];
+    const owned=bossStoneRelics.has(s.id);
+    if(owned){ctx.shadowBlur=8;ctx.shadowColor=s.col;}
+    ctx.fillStyle=owned?s.col:'#222244';
+    ctx.beginPath();ctx.arc(stoneX+i*46,194,8,0,Math.PI*2);ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.strokeStyle=owned?s.col:'#444466';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(stoneX+i*46,194,8,0,Math.PI*2);ctx.stroke();
+  });
+  ctx.fillStyle='#8888aa';ctx.font='9px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`${bossStoneRelics.size}/6 collected — defeat each boss first time to earn`,CW/2,210);
+  if(bossStoneRelics.size===6){
+    ctx.fillStyle=voidEmperorActive?'#ff6666':'#44ffaa';ctx.font='bold 9px Segoe UI';
+    ctx.fillText(voidEmperorActive?'★ THE VOID EMPEROR AWAITS AT THE HOME ZONE ★':'★ ALL STONES UNITED ★',CW/2,222);
+  }
+
+  // Daily bounties section
+  ctx.strokeStyle='rgba(255,160,64,0.35)';ctx.lineWidth=1;ctx.setLineDash([4,3]);
+  ctx.beginPath();ctx.moveTo(CW/2-172,230);ctx.lineTo(CW/2+172,230);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#ffa040';ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('— DAILY BOUNTIES —',CW/2,242);
+  for(let i=0;i<Math.min(3,dailyBounties.length);i++){
+    const b=dailyBounties[i];
+    const p=bountyProgress[b.id]||{progress:0,completed:false};
+    const y=251+i*22;
+    const prog=b.target>0?Math.min(1,p.progress/b.target):0;
+    ctx.fillStyle='#1a1a2a';ctx.fillRect(CW/2-168,y,108,7);
+    ctx.fillStyle=p.completed?'#44ff88':'#3366cc';
+    ctx.fillRect(CW/2-168,y,108*prog,7);
+    ctx.fillStyle=p.completed?'#44ff88':'#9aaccc';
+    ctx.font=`${p.completed?'bold ':' '}9px Segoe UI`;ctx.textAlign='left';
+    ctx.fillText(`${p.completed?'✓':p.progress+'/'+b.target} ${b.desc}`,CW/2-56,y+7);
+    ctx.fillStyle='#ffd700';ctx.font='9px Segoe UI';ctx.textAlign='right';
+    ctx.fillText(`+${b.reward.xp}xp +${b.reward.gold}g`,CW/2+172,y+7);
+  }
+  ctx.strokeStyle='rgba(80,60,140,0.4)';ctx.lineWidth=1;ctx.setLineDash([4,3]);
+  ctx.beginPath();ctx.moveTo(CW/2-172,322);ctx.lineTo(CW/2+172,322);ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Buttons
+  const btnW=240,btnH=40,btnX=CW/2-120;
+  pauseButtons.forEach((btn,i)=>{
+    const by=332+i*44;
+    let bg='rgba(40,20,80,0.9)',border='#6644aa';
+    if(btn.action==='save') border='#44cc88';
+    if(btn.action==='load') border='#4488cc';
+    if(btn.action==='delete') border='#cc4444';
+    if(btn.action==='quit'){bg='rgba(60,10,10,0.9)';border='#ff4422';}
+    rRect(btnX,by,btnW,btnH,8,bg,border,2);
+    ctx.fillStyle='#eee';ctx.font='bold 14px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(btn.label,CW/2,by+25);
+  });
+
+  // Message
+  if(pauseMsgT>0){
+    const alpha=Math.min(1,pauseMsgT);
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle='#ffd700';ctx.font='bold 13px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(pauseMsg,CW/2,524);
+    ctx.globalAlpha=1;
+    pauseMsgT-=0.016;
+  }
+
+  ctx.fillStyle='#555';ctx.font='11px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('ESC / P to resume',CW/2,540);
+  drawUI();
+}
+
+canvas.addEventListener('click',e=>{
+  if(gameState!=='pause') return;
+  const r=canvas.getBoundingClientRect();
+  const sx=CW/r.width,sy=CH/r.height;
+  const mx=(e.clientX-r.left)*sx,my=(e.clientY-r.top)*sy;
+  const btnW=240,btnH=40,btnX=CW/2-120;
+  pauseButtons.forEach((btn,i)=>{
+    const by=332+i*44;
+    if(mx>=btnX&&mx<=btnX+btnW&&my>=by&&my<=by+btnH){
+      if(btn.action==='resume'){gameState='overworld';}
+      else if(btn.action==='save'){
+        const ok=saveGame();
+        pauseMsg=ok?'Game saved!':'Save failed.';pauseMsgT=2.5;
+      } else if(btn.action==='load'){
+        const ok=loadGame();
+        if(ok){gameState='overworld';pauseMsg='Game loaded!';pauseMsgT=2.5;}
+        else{pauseMsg='No save found.';pauseMsgT=2.5;}
+      } else if(btn.action==='delete'){
+        deleteSave();pauseMsg='Save deleted.';pauseMsgT=2.5;
+      } else if(btn.action==='quit'){
+        gameState='intro';battle=null;
+      }
+    }
+  });
+});
+
+// ============================================================
+// DRAW GAME OVER
+// ============================================================
+// ============================================================
+// DYING STATE
+// ============================================================
+function updateDying(dt){
+  if(!deathState) return;
+  deathState.t-=dt;
+  updateBlood(dt);
+  // keep spawning drips while dying
+  if(Math.random()<0.3) spawnBlood(185+Math.random()*60-30,220+Math.random()*40,2);
+  if(deathState.t<=0){
+    deathState=null;
+    bloodParticles=[];
+    gameState='gameover';
+  }
+}
+
+function drawDying(){
+  if(!deathState) return;
+  const prog=Math.max(0,1-(deathState.t/3.5));
+  // Background darkens to black
+  ctx.fillStyle=`rgb(${Math.floor(10+prog*5)},0,0)`;ctx.fillRect(0,0,CW,CH);
+
+  // Draw the battle scene ghost
+  ctx.fillStyle='#1a0a0a';ctx.fillRect(0,GAME_H-80,CW,80);
+  ctx.fillStyle='#0d0505';ctx.fillRect(0,GAME_H-84,CW,4);
+
+  // Dead player slumped (reddish tint)
+  ctx.save();
+  ctx.globalAlpha=Math.max(0,1-prog*0.5);
+  const slump=prog*40;
+  ctx.translate(185,slump);
+  if(prog>0.2){ctx.rotate(-prog*0.6);}
+  const deadCol={skin:'#a04040',hair:'#3a1515',shirt:'#0a1040',pants:'#080a20',belt:'#4a1a0a',boots:'#1a0808',eyes:'#440000',mouth:'#660000'};
+  drawHuman(0,220,2.3,deadCol,0,'sword');
+  ctx.restore();
+
+  // Blood pool spreading under player
+  const poolR=Math.min(80,prog*120);
+  ctx.globalAlpha=Math.min(0.85,prog);
+  const grad=ctx.createRadialGradient(185,310,0,185,310,poolR);
+  grad.addColorStop(0,'rgba(160,0,0,0.9)');grad.addColorStop(0.6,'rgba(100,0,0,0.7)');grad.addColorStop(1,'rgba(60,0,0,0)');
+  ctx.fillStyle=grad;ctx.beginPath();ctx.ellipse(185,318,poolR,poolR*0.4,0,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=1;
+
+  // Blood particles
+  for(const p of bloodParticles){
+    ctx.globalAlpha=p.alpha*0.9;
+    ctx.fillStyle='#aa0000';
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  // Blood drips down screen edges
+  const t=Date.now();
+  for(let i=0;i<6;i++){
+    const dx=(i*373+57)%CW;
+    const dy=((t*0.04+i*180)%(CH+80))-40;
+    const len=20+((i*211)%60)*prog;
+    ctx.strokeStyle=`rgba(160,0,0,${0.4+prog*0.4})`;
+    ctx.lineWidth=3+((i*137)%4);ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(dx,dy);ctx.lineTo(dx+(Math.random()-0.5)*4,dy+len);ctx.stroke();
+  }
+
+  // YOU DIED text — slams in
+  if(prog>0.35){
+    const textProg=Math.min(1,(prog-0.35)/0.25);
+    const scale=1+Math.max(0,0.8-textProg*0.8);
+    ctx.save();
+    ctx.translate(CW/2,CH/2-20);ctx.scale(scale,scale);
+    ctx.globalAlpha=textProg;
+    ctx.shadowBlur=40+Math.sin(t*0.005)*10;ctx.shadowColor='#cc0000';
+    ctx.fillStyle='#ff1111';ctx.font='bold 72px Segoe UI';ctx.textAlign='center';
+    ctx.fillText('YOU DIED',0,0);
+    ctx.shadowBlur=0;
+    ctx.globalAlpha=textProg*0.7;
+    ctx.fillStyle='#880000';ctx.font='bold 74px Segoe UI';
+    ctx.fillText('YOU DIED',2,2);
+    ctx.restore();
+    ctx.globalAlpha=1;
+  }
+
+  // Kill message
+  if(prog>0.55&&deathState){
+    ctx.globalAlpha=Math.min(1,(prog-0.55)/0.2);
+    ctx.fillStyle='#cc4444';ctx.font='18px Segoe UI';ctx.textAlign='center';
+    ctx.fillText(deathState.killMsg,CW/2,CH/2+50);
+    ctx.fillStyle='#666';ctx.font='13px Segoe UI';
+    ctx.fillText(`Lv.${player.level}  |  ${enemiesDefeated} enemies defeated  |  ${wordsLearned.size} words learned`,CW/2,CH/2+78);
+    ctx.globalAlpha=1;
+  }
+
+  // Black fade at end
+  if(prog>0.8){
+    ctx.globalAlpha=(prog-0.8)/0.2;
+    ctx.fillStyle='#000';ctx.fillRect(0,0,CW,CH);
+    ctx.globalAlpha=1;
+  }
+}
+
+function drawGameOver(){
+  // Background — deep blood-stained black
+  const bg=ctx.createLinearGradient(0,0,0,CH);
+  bg.addColorStop(0,'#0a0000');bg.addColorStop(0.5,'#110000');bg.addColorStop(1,'#000000');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,CH);
+
+  // Dripping blood at top
+  for(let i=0;i<8;i++){
+    const dx=80+i*90+Math.sin(i*1.3)*20;
+    const len=30+((i*211)%80);
+    ctx.fillStyle=`rgba(160,0,0,${0.4+((i*137)%10)*0.04})`;
+    ctx.beginPath();ctx.moveTo(dx-6,0);ctx.lineTo(dx+6,0);ctx.lineTo(dx+3,len);
+    ctx.arc(dx,len,3,0,Math.PI);ctx.lineTo(dx-6,0);ctx.fill();
+  }
+
+  // Horizontal blood smear under title
+  ctx.fillStyle='rgba(100,0,0,0.3)';ctx.fillRect(0,100,CW,5);
+
+  // YOU DIED
+  ctx.shadowBlur=35;ctx.shadowColor='#880000';
+  ctx.fillStyle='#ff1111';ctx.font='bold 68px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('YOU DIED',CW/2,118);
+  ctx.shadowBlur=0;
+
+  // Subtitle
+  ctx.fillStyle='#661111';ctx.font='bold 18px Segoe UI';ctx.textAlign='center';
+  const msg=deathState?.killMsg||'Slain in battle';
+  ctx.fillText(msg,CW/2,158);
+
+  // Divider
+  ctx.strokeStyle='rgba(160,0,0,0.5)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(CW/2-200,175);ctx.lineTo(CW/2+200,175);ctx.stroke();
+
+  // Stats
+  ctx.fillStyle='#884444';ctx.font='14px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`Level ${player.level}  ·  ${enemiesDefeated} enemies defeated`,CW/2,210);
+  ctx.fillText(`${wordsLearned.size} Russian words learned  ·  Max combo ×${player.maxCombo||0}`,CW/2,232);
+  ctx.fillText(`Gold: ${coins}  ·  Relics: ${relicsCollected.size}/${RELICS_DEF.length}`,CW/2,254);
+
+  // Natasha message if she was unlocked
+  if(natashaStage>=1){
+    ctx.fillStyle='#cc4466';ctx.font='italic 14px Segoe UI';ctx.textAlign='center';
+    const nLines=['','...She waited for you to return.','...She said she knew you\'d make it.','...She wept when the news reached the village.','...She never stopped believing you would return.','...She will remember you always.'];
+    ctx.fillText(nLines[Math.min(natashaStage,nLines.length-1)],CW/2,286);
+  }
+
+  // Blood pool graphic
+  ctx.globalAlpha=0.35;
+  const pool=ctx.createRadialGradient(CW/2,410,0,CW/2,410,120);
+  pool.addColorStop(0,'rgba(140,0,0,0.9)');pool.addColorStop(1,'rgba(80,0,0,0)');
+  ctx.fillStyle=pool;ctx.beginPath();ctx.ellipse(CW/2,415,130,40,0,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=1;
+
+  // Prompt
+  const pulse=0.5+Math.sin(Date.now()*0.003)*0.5;
+  ctx.globalAlpha=pulse;
+  ctx.fillStyle='#ff4444';ctx.font='bold 15px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Press SPACE to face death again',CW/2,470);
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// DRAW VICTORY
+// ============================================================
+function drawVictory(){
+  const bg=ctx.createLinearGradient(0,0,0,CH);
+  bg.addColorStop(0,'#180830');bg.addColorStop(1,'#000a00');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,CH);
+
+  ctx.shadowBlur=40;ctx.shadowColor='#ffd700';
+  ctx.fillStyle='#ffd700';ctx.font='bold 50px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('VICTORY!',CW/2,130);
+  ctx.shadowBlur=0;
+
+  ctx.fillStyle='#cc88ff';ctx.font='22px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('The Dark Tsar has been defeated!',CW/2,175);
+  ctx.fillText('Russia is free!',CW/2,205);
+
+  ctx.fillStyle='#888';ctx.font='14px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(`Final Level: ${player.level}  |  Enemies Defeated: ${enemiesDefeated}/${totalEnemies}`,CW/2,260);
+  ctx.fillText(`Words Learned: ${wordsLearned.size}  |  Max Combo: ${player.maxCombo||0}x`,CW/2,285);
+  ctx.fillText(`Gold Collected: ${coins}`,CW/2,310);
+
+  ctx.fillStyle='#aaa';ctx.font='13px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Achievements: '+achievements.length+'/'+ACHIEVEMENTS.length,CW/2,340);
+
+  const pulse=0.7+Math.sin(Date.now()*0.003)*0.3;
+  ctx.globalAlpha=pulse;
+  ctx.fillStyle='#ffd700';ctx.font='bold 16px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Press any key to play again',CW/2,400);
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// DRAW ZONE BANNER
+// ============================================================
+function drawZoneBanner(){
+  if(zoneBanner.t<=0) return;
+  const alpha=Math.min(1,zoneBanner.t,3-zoneBanner.t);
+  ctx.globalAlpha=alpha;
+  rRect(CW/2-200,8,400,46,10,'rgba(0,0,20,0.88)','#4488cc',2);
+  ctx.fillStyle='#ffd700';ctx.font='bold 20px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(zoneBanner.name,CW/2,30);
+  ctx.fillStyle='#88aacc';ctx.font='12px Segoe UI';
+  ctx.fillText('Entering zone...',CW/2,47);
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// DRAW FLOATING NUMBERS
+// ============================================================
+function drawFloatingNums(){
+  for(const fn of floatingNums){
+    const alpha=Math.min(1,fn.t);
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle=fn.color;
+    ctx.font='bold 22px Segoe UI';ctx.textAlign='center';
+    ctx.shadowBlur=8;ctx.shadowColor=fn.color;
+    ctx.fillText(fn.text,fn.x,fn.y);
+    ctx.shadowBlur=0;
+    ctx.globalAlpha=1;
+  }
+}
+
+// ============================================================
+// DRAW ACHIEVEMENT POPUPS
+// ============================================================
+function drawAchievementPopups(){
+  for(let i=0;i<achievementPopups.length;i++){
+    const ap=achievementPopups[i];
+    const alpha=Math.min(1,ap.t,3-ap.t);
+    const y=10+i*48;
+    ctx.globalAlpha=alpha;
+    rRect(CW-280,y,270,38,8,'rgba(10,30,10,0.95)','#44aa44',2);
+    ctx.fillStyle='#44ff88';ctx.font='bold 11px Segoe UI';ctx.textAlign='left';
+    ctx.fillText('★ ACHIEVEMENT!',CW-270,y+13);
+    ctx.fillStyle='#fff';ctx.font='bold 13px Segoe UI';
+    ctx.fillText(ap.name,CW-270,y+30);
+    ctx.globalAlpha=1;
+  }
+}
+
+// ============================================================
+// GAME START
+// ============================================================
+function startGame(){
+  init();
+  if(dailyStreak>1) player.xp+=Math.min(dailyStreak*10,60);
+  sessionStartLevel=player.level;
+  showCutscene('intro',()=>{zoneBanner={name:'Starter Village',t:3};});
+}
+
+// ============================================================
+// STAND SYSTEM
+// ============================================================
+function checkStandUnlock(){
+  if(playerStand.unlocked) return;
+  if(playerStand.killsToward>=15&&playerStand.wordsToward>=25){
+    playerStand.unlocked=true;
+    standJustUnlocked=true;
+  }
+}
+
+function tryStandRush(){
+  if(!playerStand.unlocked){
+    addFloatScreen(CW/2,GAME_H/2,'Awaken your Stand first!','#ff4444');
+    return;
+  }
+  if(playerStand.cooldown>0){
+    addFloatScreen(CW/2,GAME_H/2,`Stand cooling (${playerStand.cooldown} battles)...`,'#4488ff');
+    return;
+  }
+  const b=battle;
+  if(!b||b.phase!=='gesture') return;
+  playerStand.cooldown=4;
+  b.spellAnim={t:1.5,name:'CRIMSON STAR — STAND RUSH!',icon:'★'};
+  screenShake.t=0.6;
+  // 5 rapid hits ignoring defense
+  let totalDmg=0;
+  for(let i=0;i<5;i++){
+    const hit=Math.max(1,Math.floor(player.atk*0.28*(player.spellPower||1)*(1+(player.standBonus||0))));
+    totalDmg+=hit;
+    b.enemy.hp=Math.max(0,b.enemy.hp-hit);
+  }
+  addFloatScreen(630,280,`STAND RUSH ${totalDmg}`,'#ff4400');
+  b.log.unshift(`CRIMSON STAR STAND RUSH! ${totalDmg} total damage!`);
+  b.flashT=0.6;
+  if(b.enemy.finalBoss) updateTsarPhase(b);
+  if(b.enemy.hp<=0){endBattle(true);return;}
+  finishPlayerTurn();
+}
+
+// ============================================================
+// WORLD INTERACTION
+// ============================================================
+function doInteract(){
+  if(interactCooldown>0) return;
+  // Check villagers (NPC dialogue)
+  for(const v of villagers){
+    const dx=player.x-v.x,dy=player.y-v.y;
+    if(dx*dx+dy*dy<1800){
+      openDialogue(v);
+      interactCooldown=1;
+      return;
+    }
+  }
+  // Check relics
+  for(const r of RELICS_DEF){
+    if(relicsCollected.has(r.id)) continue;
+    const dx=player.x-r.x,dy=player.y-r.y;
+    if(dx*dx+dy*dy<1600){
+      collectRelic(r);
+      interactCooldown=1;
+      return;
+    }
+  }
+  // Check breakables
+  for(const br of BREAKABLES_DEF){
+    const bs=breakableStates[br.id]||0;
+    if(bs>0) continue;
+    const dx=player.x-br.x,dy=player.y-br.y;
+    if(dx*dx+dy*dy<1600){
+      smashBreakable(br);
+      interactCooldown=0.5;
+      return;
+    }
+  }
+}
+
+function openDialogue(npc){
+  const stageLines=npc.love?npc.lines[Math.min(natashaStage,npc.lines.length-1)]:npc.lines[Math.floor(Math.random()*npc.lines.length)];
+  dialogueState={npc,lineIdx:0,lines:stageLines};
+  gameState='dialogue';
+}
+
+function advanceDialogue(){
+  if(!dialogueState) return;
+  dialogueState.lineIdx++;
+  if(dialogueState.lineIdx>=dialogueState.lines.length){
+    const npc=dialogueState.npc;
+    dialogueState=null;
+    gameState='overworld';
+    interactCooldown=1.5;
+    updateCam();
+    // Natasha gives a gift once per stage
+    if(npc&&npc.love&&!natashaGiftsGiven.has(natashaStage)){
+      natashaGiftsGiven.add(natashaStage);
+      giveNatashaGift(natashaStage);
+    }
+    // Home zone ultimate gift (stage 6, one time ever)
+    if(npc&&npc.love&&homeZoneUnlocked&&!natashaHomeGiftGiven){
+      natashaHomeGiftGiven=true;
+      giveNatashaHomeGift();
+    }
+  }
+}
+
+function giveNatashaGift(stage){
+  // Stage 0 — first meeting: healing herbs (+30 HP)
+  // Stage 1 — forest cleared: love letter (+10 max HP, +5 ATK morale boost)
+  // Stage 2 — mountain cleared: father's amulet (+6 DEF)
+  // Stage 3 — ruins cleared: scholar's scroll (×1.2 XP bonus stacks)
+  // Stage 4 — shadow lord defeated: heart pendant (+15 max HP, +8 ATK)
+  // Stage 5 — victory: nothing to give (she's just happy)
+  const gifts=[
+    {label:'Healing Herbs',  desc:'Natasha heals your wounds (+30 HP)',      apply:()=>{player.hp=Math.min(player.hp+30,player.maxHp);}},
+    {label:"Scholar's Letter",desc:'Her words fill you with courage (+10 Max HP, +5 ATK)', apply:()=>{player.maxHp+=10;player.hp=Math.min(player.hp+10,player.maxHp);player.atk+=5;}},
+    {label:"Father's Amulet",desc:"Her father's protection (+6 DEF)",        apply:()=>{player.def+=6;}},
+    {label:"Scholar's Scroll",desc:'Ancient wisdom — +25% XP gain',          apply:()=>{player.xpBonus=(player.xpBonus||1)+0.25;}},
+    {label:'Heart Pendant',  desc:'Love gives you strength (+15 Max HP, +8 ATK)', apply:()=>{player.maxHp+=15;player.hp=Math.min(player.hp+15,player.maxHp);player.atk+=8;}},
+  ];
+  if(stage<0||stage>=gifts.length) return;
+  const g=gifts[stage];
+  g.apply();
+  achievementPopups.push({name:`Natasha gave you: ${g.label} — ${g.desc}`,t:5});
+  addFloat(player.x,player.y-30,`♥ ${g.label}`,'#ff6699');
+  saveGame();
+}
+
+function giveNatashaHomeGift(){
+  // Ultimate gift — Natasha's Love Blessing — boosts ALL stats massively
+  player.atk+=25;
+  player.def+=20;
+  player.maxHp+=60;player.hp=Math.min(player.hp+60,player.maxHp);
+  player.maxMana+=40;player.mana=Math.min(player.mana+40,player.maxMana);
+  player.xpBonus=(player.xpBonus||1)+0.5;
+  player.spellPower=(player.spellPower||1)+0.4;
+  player.critChance=(player.critChance||0)+0.15;
+  player.stoneRegen=(player.stoneRegen||0)+2; // passive HP regen
+  screenShake.t=0.4;
+  achievementPopups.push({name:'♥ NATASHA\'S LOVE BLESSING — All stats massively boosted! ♥',t:8});
+  addFloat(player.x,player.y-40,'♥ LOVE BLESSING ♥','#ff44aa');
+  saveGame();
+}
+
+function collectRelic(r){
+  relicsCollected.add(r.id);
+  applyRelicBonus(r,player);
+  achievementPopups.push({name:`Relic: ${r.name} — ${r.desc}`,t:4.5});
+  addFloat(r.x,r.y-20,r.name,r.col);
+  saveGame();
+}
+
+function applyRelicBonus(r,p){
+  const b=r.bonus;
+  if(b.xpBonus) p.xpBonus=(p.xpBonus||1)+b.xpBonus;
+  if(b.def) p.def+=b.def;
+  if(b.maxHp){p.maxHp+=b.maxHp;p.hp=Math.min(p.hp+b.maxHp,p.maxHp);}
+  if(b.spellPower) p.spellPower=(p.spellPower||1)+b.spellPower;
+  if(b.critChance) p.critChance=(p.critChance||0)+b.critChance;
+}
+
+function smashBreakable(br){
+  breakableStates[br.id]=40;
+  const g=2+Math.floor(Math.random()*9);
+  coins+=g;
+  addFloat(br.x,br.y-20,`+${g} coins!`,'#ffd700');
+  updateBountyProgress('gold',g);
+}
+
+// ============================================================
+// DRAW DIALOGUE OVERLAY
+// ============================================================
+function drawDialogueOverlay(){
+  if(!dialogueState) return;
+  const npc=dialogueState.npc;
+  const line=dialogueState.lines[dialogueState.lineIdx];
+  // Dim lower third
+  ctx.fillStyle='rgba(0,0,0,0.72)';ctx.fillRect(0,GAME_H-130,CW,130);
+  ctx.strokeStyle='rgba(255,200,100,0.4)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(0,GAME_H-130);ctx.lineTo(CW,GAME_H-130);ctx.stroke();
+  // Name plate
+  rRect(20,GAME_H-126,180,24,5,'rgba(10,10,30,0.95)','#cc8844',2);
+  ctx.fillStyle='#ffd700';ctx.font='bold 12px Segoe UI';ctx.textAlign='left';
+  ctx.fillText(npc.name,28,GAME_H-110);
+  ctx.fillStyle='#aa8844';ctx.font='10px Segoe UI';
+  ctx.fillText(npc.sub,28,GAME_H-98);
+  // Love heart indicator
+  if(npc.love){
+    ctx.fillStyle='#ff4488';ctx.font='14px Segoe UI';ctx.textAlign='left';
+    ctx.fillText('♥',190,GAME_H-108);
+  }
+  // Dialogue text (word-wrap up to ~70 chars)
+  ctx.fillStyle='#f0e8d8';ctx.font='14px Segoe UI';ctx.textAlign='left';
+  const words=line.split(' ');let row='',y=GAME_H-102;
+  for(const w of words){
+    const test=row?row+' '+w:w;
+    if(ctx.measureText(test).width>740){
+      ctx.fillText(row,25,y);row=w;y+=20;
+    } else row=test;
+  }
+  if(row) ctx.fillText(row,25,y);
+  // Progress and prompt
+  ctx.fillStyle='rgba(180,160,100,0.5)';ctx.font='10px Segoe UI';ctx.textAlign='right';
+  ctx.fillText(`${dialogueState.lineIdx+1}/${dialogueState.lines.length}`,CW-10,GAME_H-106);
+  const pulse=0.4+Math.sin(Date.now()*0.005)*0.6;
+  ctx.globalAlpha=pulse;
+  ctx.fillStyle='#ffd700';ctx.font='bold 11px Segoe UI';ctx.textAlign='right';
+  ctx.fillText('▶ Press any key to continue',CW-10,GAME_H-88);
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// DRAW VILLAGERS
+// ============================================================
+// Blonde Natasha (home zone version) — more attractive, golden hair
+const NATASHA_HOME_COL={skin:'#fad4a8',hair:'#f0c820',shirt:'#e05090',pants:'#801040',belt:'#ffd700',boots:'#4a2a10',eyes:'#1a6a40',mouth:'#e04070'};
+
+function drawVillagers(){
+  for(const v of villagers){
+    // If Natasha was taken, hide the village version (she's at home if homeZoneUnlocked)
+    if(v.love&&natashaTaken&&!homeZoneUnlocked) continue;
+    const sx=W(v.x),sy=G(v.y);
+    if(sx<-80||sx>CW+80||sy<-80||sy>GAME_H+80) continue;
+    // Use blonde palette when Natasha is in home zone
+    const col=(v.love&&homeZoneUnlocked)?NATASHA_HOME_COL:v.col;
+    // Draw NPC
+    ctx.save();ctx.translate(sx,0);
+    const faceLeft=player.x<v.x;
+    if(faceLeft) ctx.scale(-1,1);
+    drawHuman(0,sy,0.85,col,v.wf,null);
+    // Extra glamour glow on home Natasha
+    if(v.love&&homeZoneUnlocked){
+      ctx.globalAlpha=0.25+Math.sin(Date.now()*0.003)*0.1;
+      ctx.fillStyle='#ffeeaa';
+      ctx.beginPath();ctx.arc(0,sy-20,22,0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=1;
+    }
+    ctx.restore();
+    // Name tag
+    ctx.fillStyle=v.love&&homeZoneUnlocked?'#ffe080':'#fff8dc';
+    ctx.font=`bold 10px Segoe UI`;ctx.textAlign='center';
+    ctx.fillText(v.love&&homeZoneUnlocked?'Наташа ♥':v.sub,sx,sy-44);
+    // Floating hearts over home Natasha
+    if(v.love&&natashaStage>=4){
+      ctx.fillStyle='#ff4488';ctx.font='16px Segoe UI';ctx.textAlign='center';
+      const pulse=0.7+Math.sin(Date.now()*0.004)*0.3;
+      ctx.globalAlpha=pulse;
+      ctx.fillText('♥',sx,sy-58);
+      ctx.globalAlpha=1;
+    }
+    // Child icon near home Natasha after homeZoneUnlocked
+    if(v.love&&homeZoneUnlocked){
+      ctx.font='14px Segoe UI';ctx.textAlign='center';
+      ctx.globalAlpha=0.8+Math.sin(Date.now()*0.002)*0.2;
+      ctx.fillText('👶',sx+22,sy-10);
+      ctx.globalAlpha=1;
+    }
+    // E prompt when near
+    const pdx=player.x-v.x,pdy=player.y-v.y;
+    if(pdx*pdx+pdy*pdy<2500){
+      ctx.fillStyle='#ffd700';ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+      ctx.fillText('[E] Talk',sx,sy-70);
+    }
+  }
+}
+
+// ============================================================
+// DRAW BREAKABLES
+// ============================================================
+function drawBreakables(){
+  for(const br of BREAKABLES_DEF){
+    const bs=breakableStates[br.id]||0;
+    const sx=W(br.x),sy=G(br.y);
+    if(sx<-40||sx>CW+40||sy<-40||sy>GAME_H+40) continue;
+    if(bs>0){
+      // Smashed — show ghost and respawn timer
+      if(bs>35){ctx.globalAlpha=0.25;ctx.fillStyle='#8B6914';ctx.fillRect(sx-10,sy-10,20,15);ctx.globalAlpha=1;}
+      continue;
+    }
+    // Draw intact
+    ctx.fillStyle='rgba(0,0,0,0.15)';ctx.fillRect(sx-9,sy-8,20,16);
+    if(br.type==='barrel'){
+      ctx.fillStyle='#8B6914';ctx.beginPath();ctx.ellipse(sx,sy,11,9,0,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#5a3008';ctx.lineWidth=2;ctx.stroke();
+      ctx.strokeStyle='#4a2008';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(sx-10,sy-3);ctx.lineTo(sx+10,sy-3);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(sx-10,sy+3);ctx.lineTo(sx+10,sy+3);ctx.stroke();
+    } else if(br.type==='crate'){
+      ctx.fillStyle='#c8a050';ctx.fillRect(sx-10,sy-9,20,18);
+      ctx.strokeStyle='#7a5010';ctx.lineWidth=1.5;ctx.strokeRect(sx-10,sy-9,20,18);
+      ctx.beginPath();ctx.moveTo(sx-10,sy);ctx.lineTo(sx+10,sy);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(sx,sy-9);ctx.lineTo(sx,sy+9);ctx.stroke();
+    } else {
+      // log or urn
+      ctx.fillStyle=br.type==='urn'?'#a09070':'#7a5530';
+      ctx.beginPath();ctx.ellipse(sx,sy,9,11,0,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#5a3510';ctx.lineWidth=1.5;ctx.stroke();
+    }
+    // E prompt
+    const pdx=player.x-br.x,pdy=player.y-br.y;
+    if(pdx*pdx+pdy*pdy<1600){
+      ctx.fillStyle='#ffd700';ctx.font='bold 10px Segoe UI';ctx.textAlign='center';
+      ctx.fillText('[E] Smash',sx,sy-16);
+    }
+  }
+}
+
+// ============================================================
+// DRAW RELICS
+// ============================================================
+function drawRelics(){
+  const t=Date.now();
+  for(const r of RELICS_DEF){
+    if(relicsCollected.has(r.id)) continue;
+    const sx=W(r.x),sy=G(r.y);
+    if(sx<-30||sx>CW+30||sy<-30||sy>GAME_H+30) continue;
+    // Glow
+    const pulse=0.3+Math.sin(t*0.003)*0.3;
+    ctx.save();
+    ctx.shadowBlur=18+Math.sin(t*0.004)*8;ctx.shadowColor=r.col;
+    ctx.globalAlpha=0.7+pulse;
+    ctx.fillStyle=r.col;
+    ctx.beginPath();ctx.arc(sx,sy,7,0,Math.PI*2);ctx.fill();
+    // Inner shine
+    ctx.globalAlpha=0.9;
+    ctx.fillStyle='#fff';
+    ctx.beginPath();ctx.arc(sx-2,sy-2,2.5,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.restore();
+    // Floating particles
+    for(let i=0;i<4;i++){
+      const ang=(t*0.002+i*Math.PI*0.5)%(Math.PI*2);
+      const pr=12+Math.sin(t*0.003+i)*4;
+      ctx.globalAlpha=0.4;ctx.fillStyle=r.col;
+      ctx.beginPath();ctx.arc(sx+Math.cos(ang)*pr,sy+Math.sin(ang)*pr,2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+    // Name on hover / near
+    const pdx=player.x-r.x,pdy=player.y-r.y;
+    if(pdx*pdx+pdy*pdy<2500){
+      ctx.fillStyle=r.col;ctx.font='bold 11px Segoe UI';ctx.textAlign='center';
+      ctx.fillText(`[E] ${r.name}`,sx,sy-16);
+      ctx.fillStyle='#aaa';ctx.font='10px Segoe UI';
+      ctx.fillText(r.desc,sx,sy-4);
+    }
+  }
+}
+
+// ============================================================
+// CUTSCENE SYSTEM
+// ============================================================
+function showCutscene(key,onComplete){
+  const panels=CUTSCENES[key];
+  if(!panels||panels.length===0){gameState='overworld';if(onComplete)onComplete();return;}
+  cutsceneState={panels,idx:0,onComplete:onComplete||null};
+  gameState='cutscene';
+}
+
+function advanceCutscene(){
+  if(!cutsceneState) return;
+  cutsceneState.idx++;
+  if(cutsceneState.idx>=cutsceneState.panels.length){
+    const cb=cutsceneState.onComplete;
+    cutsceneState=null;
+    gameState='overworld';
+    if(cb) cb();
+  }
+}
+
+function drawCutscene(){
+  if(!cutsceneState) return;
+  const panel=cutsceneState.panels[cutsceneState.idx];
+  if(!panel) return;
+  const grad=ctx.createLinearGradient(0,0,0,CH);
+  grad.addColorStop(0,panel.bg[0]);grad.addColorStop(1,panel.bg[1]);
+  ctx.fillStyle=grad;ctx.fillRect(0,0,CW,CH);
+  // Starfield
+  ctx.fillStyle='#fff';
+  for(let i=0;i<70;i++){
+    const sx=(i*1371+13)%CW,sy=70+(i*2311+7)%(CH-140);
+    const r=((i*3517)%3)*0.4+0.3;
+    ctx.globalAlpha=0.18+((i*4441)%10)*0.04;
+    ctx.beginPath();ctx.arc(sx,sy,r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  // Letterbox bars
+  ctx.fillStyle='#000';ctx.fillRect(0,0,CW,62);ctx.fillRect(0,CH-62,CW,62);
+  // Decorative border lines
+  ctx.strokeStyle='rgba(180,140,255,0.2)';ctx.lineWidth=1;ctx.setLineDash([8,5]);
+  ctx.beginPath();ctx.moveTo(60,CH/2-70);ctx.lineTo(CW-60,CH/2-70);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(60,CH/2+105);ctx.lineTo(CW-60,CH/2+105);ctx.stroke();
+  ctx.setLineDash([]);
+  // Panel counter
+  ctx.fillStyle='rgba(180,140,255,0.45)';ctx.font='11px Segoe UI';ctx.textAlign='right';
+  ctx.fillText(`${cutsceneState.idx+1} / ${cutsceneState.panels.length}`,CW-18,CH-66);
+  // Title glow
+  ctx.shadowBlur=28;ctx.shadowColor='#8844cc';
+  ctx.fillStyle='#cc88ff';ctx.font='bold 25px Segoe UI';ctx.textAlign='center';
+  ctx.fillText(panel.title,CW/2,CH/2-44);
+  ctx.shadowBlur=0;
+  // Separator
+  ctx.strokeStyle='rgba(200,150,255,0.3)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(CW/2-230,CH/2-28);ctx.lineTo(CW/2+230,CH/2-28);ctx.stroke();
+  // Story lines
+  const lineColors=['#f0e8ff','#ddd6f8','#ccc4ec','#bcb4dc'];
+  for(let i=0;i<panel.lines.length;i++){
+    ctx.fillStyle=lineColors[i]||'#c8c0e0';
+    ctx.font=i===0?'italic 15px Segoe UI':'14px Segoe UI';
+    ctx.textAlign='center';
+    ctx.fillText(panel.lines[i],CW/2,CH/2-4+i*28);
+  }
+  // Pulsing continue prompt
+  const pulse=0.45+Math.sin(Date.now()*0.0032)*0.55;
+  ctx.globalAlpha=pulse;
+  ctx.fillStyle='#ffd700';ctx.font='bold 12px Segoe UI';ctx.textAlign='center';
+  ctx.fillText('Press any key or click to continue...',CW/2,CH-67);
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// DAILY BOUNTIES
+// ============================================================
+function generateDailyBounties(){
+  try{
+    const today=new Date().toDateString();
+    const saved=JSON.parse(localStorage.getItem('rq_bounties')||'{}');
+    if(saved.date===today&&saved.bounties&&saved.bounties.length>0){
+      dailyBounties=saved.bounties;
+      bountyProgress=saved.progress||{};
+      for(const b of dailyBounties) if(!bountyProgress[b.id]) bountyProgress[b.id]={progress:0,completed:false};
+      return;
+    }
+    const pool=shuffle([...BOUNTY_POOL]);
+    dailyBounties=pool.slice(0,3);
+    bountyProgress={};
+    for(const b of dailyBounties) bountyProgress[b.id]={progress:0,completed:false};
+    localStorage.setItem('rq_bounties',JSON.stringify({date:today,bounties:dailyBounties,progress:bountyProgress}));
+  }catch(e){
+    dailyBounties=BOUNTY_POOL.slice(0,3);
+    bountyProgress={};
+    for(const b of dailyBounties) bountyProgress[b.id]={progress:0,completed:false};
+  }
+}
+
+function saveBountyProgress(){
+  try{
+    localStorage.setItem('rq_bounties',JSON.stringify({
+      date:new Date().toDateString(),bounties:dailyBounties,progress:bountyProgress
+    }));
+  }catch(e){}
+}
+
+function updateBountyProgress(type,amount){
+  let changed=false;
+  for(const b of dailyBounties){
+    const p=bountyProgress[b.id];
+    if(!p||p.completed||b.type!==type) continue;
+    p.progress=Math.min(b.target,p.progress+amount);
+    if(p.progress>=b.target){
+      p.completed=true;
+      coins+=b.reward.gold;
+      player.xp+=(b.reward.xp||0);
+      achievementPopups.push({name:`Bounty: ${b.desc}`,t:4.0});
+      changed=true;
+    }
+  }
+  if(changed) saveBountyProgress();
+}
+
+function checkAbsoluteBounties(){
+  let changed=false;
+  for(const b of dailyBounties){
+    const p=bountyProgress[b.id];
+    if(!p||p.completed) continue;
+    let val=0;
+    if(b.type==='words') val=wordsLearned.size;
+    else if(b.type==='spells') val=spellsUsed.size;
+    else if(b.type==='combo') val=player.combo||0;
+    else continue;
+    if(val>p.progress) p.progress=Math.min(b.target,val);
+    if(p.progress>=b.target&&!p.completed){
+      p.completed=true;
+      coins+=b.reward.gold;
+      player.xp+=(b.reward.xp||0);
+      achievementPopups.push({name:`Bounty: ${b.desc}`,t:4.0});
+      changed=true;
+    }
+  }
+  if(changed) saveBountyProgress();
+}
+
+// ============================================================
+// KILL MASTERY
+// ============================================================
+function trackKillMastery(etype){
+  if(!killMastery[etype]) killMastery[etype]=0;
+  killMastery[etype]++;
+  const count=killMastery[etype];
+  for(const m of MASTERY_MILESTONES){
+    const key=`${etype}_${m.kills}`;
+    if(count>=m.kills&&!masteryUnlocked[key]){
+      masteryUnlocked[key]=true;
+      const et=ENEMY_TYPES[etype];
+      const lbl=et?et.lbl:etype;
+      if(m.bonus.atk){player.atk+=m.bonus.atk;}
+      if(m.bonus.def){player.def+=m.bonus.def;}
+      if(m.bonus.maxHp){player.maxHp+=m.bonus.maxHp;player.hp=Math.min(player.hp+m.bonus.maxHp,player.maxHp);}
+      const bs=Object.entries(m.bonus).map(([k,v])=>`+${v} ${k.toUpperCase()}`).join(' ');
+      achievementPopups.push({name:`${lbl} ${m.label}: ${bs}`,t:3.5});
+    }
+  }
+}
+
+// ============================================================
+// ZONE AMBIENCE
+// ============================================================
+function drawAmbience(){
+  const z=getZone(player.x,player.y);
+  if(!z) return;
+  const t=Date.now();
+  if(z.id==='forest'){
+    for(let i=0;i<10;i++){
+      const ft=((t*0.00025+i*0.73)%1);
+      const lx=((i*1371+t*0.018)%CW);
+      const ly=ft*GAME_H;
+      ctx.globalAlpha=0.2*(1-Math.abs(ft-0.5)*1.8);
+      ctx.fillStyle='#5abf20';
+      ctx.beginPath();ctx.ellipse(lx,ly,3,1.5,ft*Math.PI*5,0,Math.PI*2);ctx.fill();
+    }
+  } else if(z.id==='mountain'){
+    for(let i=0;i<7;i++){
+      const ft=((t*0.00015+i*0.9)%1);
+      const sx=((i*2311+t*0.012)%CW);
+      const sy=ft*GAME_H;
+      ctx.globalAlpha=0.15*(1-ft);
+      ctx.fillStyle='#d0e8ff';
+      ctx.beginPath();ctx.arc(sx,sy,2,0,Math.PI*2);ctx.fill();
+    }
+  } else if(z.id==='ruins'||z.id==='castle'||z.id==='throne'){
+    const col=z.id==='ruins'?'#cc7700':z.id==='castle'?'#8800cc':'#ff0066';
+    for(let i=0;i<10;i++){
+      const ft=((t*0.00018+i*0.65)%1);
+      const px=((i*3137+t*0.01)%CW);
+      const py=GAME_H-(ft*GAME_H*0.85);
+      ctx.globalAlpha=0.1*(1-ft*ft);
+      ctx.fillStyle=col;
+      ctx.beginPath();ctx.arc(px,py,1.5,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.globalAlpha=1;
+}
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+let lastTime=0;
+function loop(ts){
+  const dt=Math.min((ts-lastTime)/1000,0.05);
+  lastTime=ts;
+  ctx.clearRect(0,0,CW,CH);
+
+  if(gameState==='cutscene'){
+    drawCutscene();
+  } else if(gameState==='dialogue'){
+    updateFloatingNums(dt);
+    drawWorld();
+    drawFloatingNums();
+    drawUI();
+    drawDialogueOverlay();
+  } else if(gameState==='intro'){
+    drawIntro();
+  } else if(gameState==='overworld'){
+    updateOverworld(dt);
+    updateFloatingNums(dt);
+    drawWorld();
+    drawZoneBanner();
+    drawFloatingNums();
+    drawAchievementPopups();
+    drawUI();
+  } else if(gameState==='battle'){
+    updateBattle(dt);
+    updateFloatingNums(dt);
+    drawBattle();
+    drawFloatingNums();
+    drawAchievementPopups();
+    drawUI();
+  } else if(gameState==='shop'){
+    updateFloatingNums(dt);
+    drawShop();
+    drawFloatingNums();
+  } else if(gameState==='skills'){
+    drawWorld();
+    drawSkills();
+    drawUI();
+  } else if(gameState==='levelup'){
+    drawWorld();
+    drawLevelUp();
+    drawUI();
+  } else if(gameState==='pause'){
+    drawPause();
+  } else if(gameState==='dying'){
+    updateDying(dt);
+    drawDying();
+  } else if(gameState==='gameover'){
+    drawGameOver();
+  } else if(gameState==='victory'){
+    drawVictory();
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Keyboard for victory screen
+document.addEventListener('keydown',e=>{
+  if(gameState==='victory'){init();gameState='intro';}
+});
+</script>
+</body>
+</html>
